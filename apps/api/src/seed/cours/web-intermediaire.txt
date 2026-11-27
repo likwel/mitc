@@ -1,0 +1,417 @@
+=== 1
+@ Primitifs
+Les types primitifs décrivent les valeurs simples. TypeScript les déduit souvent seul, mais on les écrit sur les paramètres de fonction, où rien ne permet de les deviner. Avec TypeScript, les types sont vérifiés à la compilation, avant que le programme ne s’exécute.
+> let nom: string = 'Riz';
+> let stock = 12;                       // number, déduit
+> function ttc(ht: number): number { return ht * 1.2; }
+@ Tableaux et tuples
+Un tableau typé ne contient que des valeurs d’une même sorte. Un tuple fixe le nombre d’éléments et le type de chaque position.
+> const prix: number[] = [3000, 12000];
+> const ligne: [string, number] = ['Riz', 3000];
+@ interface / type
+Les deux décrivent la forme d’un objet. L’interface peut être étendue ou complétée ; type sait en plus nommer une union ou toute autre combinaison.
+> interface Produit { id: number; nom: string }
+> type Etat = 'ouvert' | 'fermé';
+> interface Promo extends Produit { remise: number }
+@ Optionnel et lecture seule
+Le point d’interrogation autorise l’absence d’une propriété, qu’il faudra tester avant usage. Le mot readonly interdit de la modifier après la création.
+> interface Client {
+>   readonly id: number;
+>   telephone?: string;
+> }
+@ Union et littéraux
+Une union accepte plusieurs types. Avec des textes précis comme types, une faute de frappe est signalée immédiatement par le compilateur.
+> type Statut = 'brouillon' | 'publié';
+> let statut: Statut = 'brouillon';
+> // statut = 'publie';   erreur signalée
+@ unknown / never
+La valeur unknown peut être n’importe quoi : il faut la vérifier avant de l’utiliser, ce qui est plus sûr que any. Le type never désigne un cas qui ne peut pas arriver.
+> function lire(v: unknown) {
+>   if (typeof v === 'string') return v.toUpperCase();
+> }
+> function impossible(x: never): never { throw new Error(x); }
+@ Rétrécissement
+Après un test, TypeScript sait qu’une valeur a un type plus précis dans le bloc. Un champ commun, appelé discriminant, distingue proprement plusieurs formes d’objets.
+> type R = { ok: true; data: string } | { ok: false; erreur: string };
+> if (r.ok) console.log(r.data);
+> else console.log(r.erreur);
+@ Gardes de type
+Une garde de type est une fonction qui vérifie une valeur à l’exécution et l’annonce au compilateur. Elle sert pour les données venues de l’extérieur.
+> function estProduit(v: unknown): v is Produit {
+>   return typeof v === 'object' && v !== null && 'nom' in v;
+> }
+@ as const
+Cette annotation conserve les valeurs exactes au lieu de les élargir. Elle permet de tirer un type d’une liste écrite une seule fois.
+> const NIVEAUX = ['débutant', 'expert'] as const;
+> type Niveau = (typeof NIVEAUX)[number];
+@ <T>
+Un type générique est un paramètre de type : la même fonction travaille avec différentes données en gardant l’information sur ce qu’elle reçoit.
+> function premier<T>(liste: T[]): T | undefined { return liste[0]; }
+> const n = premier([1, 2]);     // number
+> const s = premier(['a']);      // string
+@ Contraintes
+Une contrainte exige que le type fourni possède certaines propriétés. La fonction peut alors les utiliser sans perdre la souplesse.
+> function trouver<T extends { id: number }>(liste: T[], id: number) {
+>   return liste.find((x) => x.id === id);
+> }
+@ Types utilitaires
+TypeScript fournit des outils pour dériver un type d’un autre : tout rendre optionnel, choisir ou retirer des propriétés, construire un dictionnaire ou reprendre le résultat d’une fonction.
+> type Saisie = Omit<Produit, 'id'>;
+> type Maj = Partial<Saisie>;
+> type Stock = Record<string, number>;
+@ tsconfig
+Ce fichier règle la compilation. L’option strict active les contrôles les plus utiles, notamment sur les valeurs absentes ; activez-la dès le début du projet.
+> { "compilerOptions": { "strict": true, "target": "ES2022" } }
+@ tsc --noEmit
+Cette commande vérifie tous les types sans produire de fichiers. On l’ajoute à l’intégration continue, car les outils de développement rapides ne contrôlent pas les types.
+> npx tsc --noEmit
+@ Déclarations
+Une bibliothèque écrite en JavaScript a besoin de fichiers de déclaration pour être typée. Beaucoup sont publiés dans des paquets dont le nom commence par @types.
+> npm install -D @types/express
+? Déclarez un type de commande dont le statut ne peut valoir que « en attente » ou « payée ».
+= Une union de textes suffit.
+> type Commande = { id: number; statut: 'en attente' | 'payée' };
+? Écrivez une fonction générique qui renvoie le dernier élément d’une liste.
+= Le type du résultat suit celui de la liste.
+> function dernier<T>(liste: T[]): T | undefined {
+>   return liste.at(-1);
+> }
+? Pourquoi préférer unknown à any pour une réponse d’API ?
+= any désactive les contrôles ; unknown oblige à vérifier la forme avant d’utiliser la valeur, par une garde de type ou un schéma.
+=== 2
+@ JSX
+JSX permet d’écrire le balisage de l’interface directement dans le code. Les expressions JavaScript se placent entre accolades, et la classe s’écrit className.
+> return <h1 className="titre">Bonjour {nom}</h1>;
+@ Props
+Les props sont les informations qu’un composant reçoit de son parent. Il ne les modifie jamais : pour changer une valeur, il demande au parent par une fonction.
+> function Prix({ valeur }: { valeur: number }) {
+>   return <span>{valeur} Ar</span>;
+> }
+> <Prix valeur={3000} />
+@ Composition
+Un composant peut entourer un contenu libre reçu par children. On construit ainsi des cadres réutilisables sans prévoir tous les cas.
+> function Carte({ children }: { children: React.ReactNode }) {
+>   return <div className="carte">{children}</div>;
+> }
+> <Carte><h2>Café</h2></Carte>
+@ Listes
+Pour afficher une liste, on transforme chaque donnée en élément. La clé key identifie chaque élément d’un rendu à l’autre : utilisez un identifiant stable, pas la position. La clé sert à identifier chaque élément entre deux rendus.
+> <ul>
+>   {produits.map((p) => <li key={p.id}>{p.nom}</li>)}
+> </ul>
+@ Conditions
+On affiche un élément seulement quand une condition est vraie, ou l’on choisit entre deux. Attention : le nombre zéro placé devant && s’affiche à l’écran.
+> {panier.length > 0 && <Badge />}
+> {connecte ? <Compte /> : <Connexion />}
+@ useState
+Ce hook conserve une valeur propre au composant ; la changer provoque un nouvel affichage. Quand la nouvelle valeur dépend de l’ancienne, passez une fonction. Un nouveau rendu d’un composant est déclenché par un changement d’état ou de propriétés.
+> const [quantite, setQuantite] = useState(1);
+> setQuantite((q) => q + 1);
+@ useEffect
+Un effet synchronise le composant avec l’extérieur : connexion, minuteur, titre de la page. La fonction renvoyée nettoie avant le prochain effet ou la disparition.
+> useEffect(() => {
+>   const minuteur = setInterval(rafraichir, 5000);
+>   return () => clearInterval(minuteur);
+> }, [rafraichir]);
+@ useRef
+Une référence garde une valeur entre les rendus sans en déclencher un nouveau. Elle sert aussi à atteindre un élément de la page.
+> const champ = useRef<HTMLInputElement>(null);
+> <input ref={champ} />
+> champ.current?.focus();
+@ useMemo / useCallback
+Ces hooks mémorisent un calcul ou une fonction tant que leurs dépendances ne changent pas. Ne les ajoutez qu’après avoir constaté une lenteur : ils compliquent la lecture.
+> const total = useMemo(() => lignes.reduce((t, l) => t + l.prix, 0), [lignes]);
+@ useContext
+Un contexte rend une valeur disponible à tous les descendants, comme le thème ou l’utilisateur connecté, sans la transmettre de composant en composant.
+> const Theme = createContext('clair');
+> <Theme.Provider value="sombre"><Page /></Theme.Provider>
+> const theme = useContext(Theme);
+@ Hooks personnalisés
+Une fonction dont le nom commence par use peut regrouper état et effets pour les partager entre composants. Chaque composant obtient son propre état.
+> function useBascule() {
+>   const [ouvert, setOuvert] = useState(false);
+>   return { ouvert, basculer: () => setOuvert((o) => !o) };
+> }
+@ Règles
+Les hooks s’appellent toujours dans le même ordre, au premier niveau d’un composant ou d’un hook : jamais dans une condition, une boucle ou après un retour anticipé.
+> // incorrect : if (ouvert) { useEffect(…) }
+> useEffect(() => { if (ouvert) charger(); }, [ouvert]);
+@ Formulaires contrôlés
+Dans un champ contrôlé, la valeur affichée vient de l’état et chaque frappe le met à jour. On peut alors valider et transformer la saisie à tout moment.
+> <input value={nom} onChange={(e) => setNom(e.target.value)} />
+@ Routage
+Le routage associe une adresse à un écran sans recharger la page. Les paramètres du chemin identifient la donnée à afficher.
+> <Route path="/produits/:id" element={<Fiche />} />
+> const { id } = useParams();
+> navigate('/panier');
+@ Données
+Une bibliothèque de requêtes gère le chargement, la mise en cache et le rafraîchissement. Prévoyez toujours les trois états : chargement, erreur et résultat.
+> const q = useQuery({ queryKey: ['produits'], queryFn: charger });
+> if (q.isPending) return <p>Chargement…</p>;
+> if (q.isError) return <p>{q.error.message}</p>;
+@ Accessibilité
+Les éléments natifs, comme button et label, fonctionnent au clavier et avec les lecteurs d’écran sans effort. Reliez chaque champ à son libellé et gardez le focus visible.
+> <button type="button" onClick={fermer} aria-label="Fermer">×</button>
+? Un compteur appelle deux fois setN(n + 1) mais n’avance que de 1. Pourquoi ?
+= Les deux appels lisent la même ancienne valeur. La forme par fonction s’appuie sur la valeur à jour.
+> setN((v) => v + 1);
+> setN((v) => v + 1);
+? Affichez la liste des noms de produits avec une clé correcte.
+= La clé vient de l’identifiant de chaque produit.
+> {produits.map((p) => <li key={p.id}>{p.nom}</li>)}
+? Un composant ouvre un abonnement dans un effet. Qu’oublie-t-on souvent ?
+= La fonction de nettoyage qui se désabonne, sans laquelle les abonnements s’accumulent.
+=== 3
+@ Routes / services / accès aux données
+Chaque couche a un rôle : la route lit la requête et répond, le service applique les règles, l’accès aux données parle à la base. Le code se teste et se modifie plus facilement. Séparer le service de la route permet de tester les règles sans HTTP.
+> app.post('/commandes', async (req, res) => {
+>   const commande = await commandes.creer(req.body);   // service
+>   res.status(201).json(commande);
+> });
+@ Configuration
+Le serveur vérifie ses réglages au démarrage et refuse de partir s’il en manque. Une erreur est ainsi découverte tout de suite, pas au premier client.
+> const config = schemaConfig.parse(process.env);
+> // JWT_SECRET absent : le démarrage échoue avec un message clair
+@ Ressources et pagination
+Une liste longue se renvoie par pages. Les paramètres indiquent la page et sa taille, et la réponse donne le total pour construire la navigation.
+> GET /produits?page=2&taille=20
+> { "items": [ … ], "total": 134, "page": 2 }
+@ Format d'erreur
+Toutes les erreurs ont la même forme : un code stable pour le programme, un message pour la personne et, au besoin, le détail par champ.
+> { "error": { "code": "validation_error",
+>   "message": "Données invalides",
+>   "fields": { "prix": "Montant positif" } } }
+@ Versionnement
+Changer ou retirer un champ casse les applications existantes. Ajoutez sans retirer, ou publiez une nouvelle version et laissez le temps de migrer.
+> /api/v1/produits    ancienne forme, conservée
+> /api/v2/produits    nouvelle forme
+@ OpenAPI
+Une description OpenAPI liste les routes, les paramètres et les réponses. Elle produit une documentation interactive et permet de vérifier que l’API respecte son contrat.
+> paths:
+>   /produits:
+>     get:
+>       responses:
+>         '200': { description: Liste des produits }
+@ Validation par schéma
+Un schéma décrit les données attendues et les contrôle en un seul endroit, pour le corps, les paramètres et la requête. Le résultat est typé automatiquement. La validation se fait toujours côté serveur, à l’entrée de l’API, même si l’interface vérifie déjà la saisie.
+> const Produit = z.object({ nom: z.string().min(1), prix: z.number().positive() });
+> const donnees = Produit.parse(req.body);
+@ Gestion centralisée des erreurs
+Un seul gestionnaire transforme les exceptions en réponses. Les détails techniques vont dans les journaux, jamais dans la réponse envoyée au client.
+> app.use((err, req, res, next) => {
+>   const statut = err.status ?? 500;
+>   if (statut === 500) console.error(err);
+>   res.status(statut).json({ message: statut === 500 ? 'Erreur interne' : err.message });
+> });
+@ Idempotence
+Une opération idempotente donne le même résultat qu’on l’exécute une ou plusieurs fois. Elle protège contre les doubles clics et les envois répétés après une coupure.
+> PUT /abonnements/42        répéter ne change rien
+> POST /paiements  avec Idempotency-Key: 9f2c…
+@ Délais et limites
+Sans limite, une requête énorme ou répétée peut saturer le serveur. Bornez la taille des corps, le nombre de requêtes et la durée des appels vers l’extérieur.
+> app.use(express.json({ limit: '100kb' }));
+> app.use('/connexion', rateLimit({ windowMs: 60000, limit: 10 }));
+> fetch(url, { signal: AbortSignal.timeout(5000) });
+@ Journalisation
+Un identifiant unique par requête permet de retrouver toutes les lignes de journal qui la concernent. Ne journalisez ni mots de passe ni jetons.
+> req.id = crypto.randomUUID();
+> console.log(req.id, req.method, req.path, res.statusCode);
+? Quelle réponse donner pour une page de produits, et avec quelles informations ?
+= La liste demandée, le total, le numéro de page et sa taille, pour que l’interface affiche la pagination.
+? Écrivez un schéma qui accepte un nom non vide et une quantité entière positive.
+= Chaque règle s’ajoute au champ.
+> const Ligne = z.object({
+>   nom: z.string().trim().min(1),
+>   quantite: z.number().int().positive(),
+> });
+? Pourquoi ne pas renvoyer le message d’une erreur interne au client ?
+= Il peut dévoiler la structure de la base ou des chemins du serveur. On le journalise et l’on répond un message neutre.
+=== 4
+@ Hachage
+On ne conserve jamais un mot de passe : on garde son empreinte, calculée par un algorithme lent et salé. À la connexion, on compare la saisie à l’empreinte. Un mot de passe est conservé sous forme de hachage lent et salé : il est haché avec un algorithme lent.
+> const empreinte = await bcrypt.hash(motDePasse, 12);
+> const ok = await bcrypt.compare(saisie, empreinte);
+@ Session par cookie
+Après la connexion, le navigateur reçoit un cookie renvoyé à chaque requête. Ses attributs empêchent les scripts de le lire, l’envoi en clair et la plupart des envois depuis un autre site. HttpOnly protège le cookie contre la lecture par un script.
+> res.cookie('session', valeur, {
+>   httpOnly: true, secure: true, sameSite: 'lax', maxAge: 3600000
+> });
+@ Jeton JWT
+Un jeton JWT porte des informations signées : le serveur détecte toute modification. Son contenu reste lisible par n’importe qui, et sa durée doit être courte.
+> const jeton = jwt.sign({ sub: user.id }, secret, { expiresIn: '15m' });
+> const donnees = jwt.verify(jeton, secret);
+@ Réinitialisation
+Un mot de passe oublié se remplace par un lien envoyé par e-mail, utilisable une seule fois et expirant vite. On ne renvoie jamais l’ancien mot de passe.
+> jeton aléatoire → empreinte stockée → expire dans 30 minutes
+@ Rôles
+Le rôle définit les actions permises, par exemple apprenant ou administrateur. Le serveur le vérifie à chaque requête : masquer un bouton ne protège rien. Les droits d’un utilisateur se vérifient donc sur le serveur.
+> if (user.role !== 'ADMIN') return res.sendStatus(403);
+@ Propriété
+Être connecté ne donne pas accès à toutes les données. Vérifiez que la ressource demandée appartient bien à la personne, sinon changer un numéro dans l’adresse suffit à lire celle d’autrui.
+> const commande = await db.commande.findFirst({
+>   where: { id, clientId: user.id }
+> });
+@ Moindre privilège
+Chaque compte, programme ou clé ne reçoit que les droits nécessaires à sa tâche. Une fuite fait alors moins de dégâts.
+> GRANT SELECT, INSERT, UPDATE ON boutique.* TO 'api'@'%';
+@ Injection
+Une injection survient quand une saisie est interprétée comme une commande, en SQL ou dans le système. Les requêtes paramétrées transmettent la valeur séparément.
+> db.query('SELECT * FROM clients WHERE email = $1', [email]);
+@ XSS
+Le script injecté dans une page s’exécute chez les autres visiteurs. Affichez les saisies comme du texte et ajoutez une politique de sécurité du contenu.
+> element.textContent = saisie;          // sûr
+> // element.innerHTML = saisie;         // dangereux
+> Content-Security-Policy: default-src 'self'
+@ CSRF
+Un site malveillant fait envoyer par votre navigateur une action avec votre cookie. L’attribut SameSite et la vérification de l’origine de la requête bloquent cette attaque.
+> if (req.get('sec-fetch-site') === 'cross-site') return res.sendStatus(403);
+@ Force brute
+Un attaquant essaie des milliers de mots de passe. Limiter le nombre de tentatives par adresse et par compte rend l’attaque impraticable.
+> rateLimit({ windowMs: 15 * 60000, limit: 10 })
+@ Fuite d'information
+Un message trop précis aide l’attaquant, par exemple en révélant qu’un compte existe. Répondez de la même façon que l’adresse soit connue ou non.
+> « Adresse ou mot de passe incorrect »
+@ Secrets
+Clés et mots de passe ne figurent ni dans le code ni dans l’historique Git. Fournissez-les par l’environnement et changez-les dès le moindre doute.
+> JWT_SECRET=$(openssl rand -hex 32)
+@ Dépendances
+Une bibliothèque vulnérable expose toute l’application. Vérifiez régulièrement, mettez à jour et retirez ce qui ne sert plus.
+> npm audit
+> npm outdated
+? Un utilisateur change l’identifiant dans l’adresse et voit la facture d’un autre. Que manque-t-il ?
+= Le contrôle de propriété : la recherche doit filtrer à la fois sur l’identifiant et sur le compte connecté.
+? Pourquoi bcrypt plutôt qu’une empreinte rapide ?
+= Sa lenteur réglable et son sel rendent les essais massifs très coûteux, même si la base est volée.
+? Citez les trois attributs de protection d’un cookie de session.
+= HttpOnly interdit la lecture par script, Secure impose HTTPS et SameSite limite l’envoi depuis un autre site.
+=== 5
+@ model
+Un modèle du schéma Prisma décrit une table et ses colonnes. Prisma en déduit les types utilisés dans le code.
+> model Produit {
+>   id   Int    @id @default(autoincrement())
+>   nom  String
+>   prix Int
+> }
+@ @id, @unique, @default
+Ces annotations désignent la clé primaire, interdisent les doublons et fournissent une valeur quand elle n’est pas donnée.
+> email     String   @unique
+> creeLe    DateTime @default(now())
+@ Relations
+Une relation relie deux modèles. En un-à-plusieurs, le côté multiple porte la clé étrangère ; en plusieurs-à-plusieurs, Prisma peut gérer la table de liaison.
+> model Commande {
+>   id       Int    @id @default(autoincrement())
+>   client   Client @relation(fields: [clientId], references: [id])
+>   clientId Int
+> }
+@ enum
+Une énumération limite une colonne à une liste de valeurs connues, contrôlées par la base et typées dans le code.
+> enum Statut { BROUILLON PUBLIE }
+> statut Statut @default(BROUILLON)
+@ @@index
+Un index accélère les recherches et les tris sur les colonnes indiquées, au prix d’un peu d’espace et d’écritures plus lentes.
+> @@index([clientId, creeLe])
+@ findUnique, findMany
+La première recherche une ligne par une valeur unique ; la seconde renvoie une liste filtrée, triée et découpée en pages.
+> await db.produit.findUnique({ where: { id: 7 } });
+> await db.produit.findMany({
+>   where: { prix: { lt: 10000 } }, orderBy: { nom: 'asc' }, take: 20, skip: 20
+> });
+@ include / select
+L’option include ajoute des relations au résultat ; select choisit exactement les champs voulus. Ne renvoyez pas de champ sensible par habitude.
+> db.client.findMany({ include: { commandes: true } });
+> db.user.findMany({ select: { id: true, nom: true } });
+@ create, update, upsert, delete
+Ces méthodes écrivent dans la base. La méthode upsert crée la ligne si elle n’existe pas et la met à jour sinon.
+> await db.produit.upsert({
+>   where: { code: 'RIZ' },
+>   create: { code: 'RIZ', nom: 'Riz', prix: 3000 },
+>   update: { prix: 3000 },
+> });
+@ $transaction
+Une transaction regroupe plusieurs écritures : toutes réussissent ou aucune n’est appliquée. Indispensable pour une commande qui diminue aussi le stock. La raison d’être d’une transaction : tout réussit ou rien n’est écrit.
+> await db.$transaction(async (tx) => {
+>   await tx.commande.create({ data });
+>   await tx.produit.update({ where: { id }, data: { stock: { decrement: 1 } } });
+> });
+@ migrate dev
+Cette commande compare le schéma à la base de développement, écrit une migration SQL et l’applique. La migration se relit puis s’enregistre dans Git. Une migration sert à faire évoluer la base de façon reproductible.
+> npx prisma migrate dev --name ajoute_statut
+@ migrate deploy
+En production, on applique seulement les migrations déjà écrites et testées, sans en créer ni réinitialiser la base.
+> npx prisma migrate deploy
+@ Problème N+1
+Charger une liste puis interroger la base pour chaque élément multiplie les requêtes. Demandez les relations en une seule fois.
+> // à éviter : une requête par client
+> for (const c of clients) await db.commande.findMany({ where: { clientId: c.id } });
+> // correct
+> await db.client.findMany({ include: { commandes: true } });
+? Écrivez la requête des dix commandes les plus récentes avec le nom du client.
+= On trie par date, on limite et l’on choisit les champs.
+> db.commande.findMany({
+>   orderBy: { creeLe: 'desc' }, take: 10,
+>   include: { client: { select: { nom: true } } },
+> });
+? Quand faut-il une transaction ?
+= Quand plusieurs écritures doivent réussir ensemble, pour ne pas laisser des données incohérentes.
+? Quelle commande utiliser en production pour la base ?
+= migrate deploy ; migrate dev est réservée au développement et peut demander une réinitialisation.
+=== 6
+@ Pyramide
+On écrit beaucoup de tests unitaires, rapides et précis, moins de tests d’intégration et quelques parcours complets. Les parcours rassurent mais sont lents et fragiles.
+> parcours complets      peu
+> intégration (API, base)  davantage
+> unitaires              beaucoup
+@ Préparer, agir, vérifier
+Un test lisible prépare les données, exécute une seule action puis vérifie le résultat. En cas d’échec, on comprend vite ce qui est cassé.
+> it('applique la remise', () => {
+>   const panier = [{ prix: 100000 }];      // préparer
+>   const total = totaliser(panier);        // agir
+>   expect(total).toBe(90000);              // vérifier
+> });
+@ Vitest
+Vitest exécute les tests. La fonction describe regroupe, it décrit un comportement et expect compare le résultat obtenu au résultat attendu.
+> describe('tva', () => {
+>   it('ajoute 20 %', () => expect(ttc(100)).toBe(120));
+> });
+@ Testing Library
+Cette bibliothèque teste l’interface comme une personne l’utilise : on cherche un bouton par son rôle et son nom, puis on agit dessus.
+> render(<Formulaire />);
+> await user.click(screen.getByRole('button', { name: 'Envoyer' }));
+> expect(screen.getByText('Message envoyé')).toBeTruthy();
+@ Supertest
+Supertest envoie des requêtes à l’application sans lancer de serveur à part, et vérifie les codes et les corps des réponses.
+> const res = await request(app).get('/produits').expect(200);
+> expect(res.body.items).toHaveLength(2);
+@ Doublures
+Une doublure remplace un service externe, comme l’envoi d’e-mails, pour rendre le test rapide et prévisible. Remplacer le code que l’on veut tester n’apprend rien.
+> const envoyer = vi.fn().mockResolvedValue(true);
+> await inscrire(donnees, { envoyer });
+> expect(envoyer).toHaveBeenCalledOnce();
+@ Isolation
+Chaque test part d’un état connu et ne dépend pas des autres. On vide et on remplit la base de test avant chacun, jamais la base réelle. Les tests utilisent une base dédiée aux tests.
+> beforeEach(async () => { await viderBaseDeTest(); });
+@ Cas d'erreur
+Les pannes se produisent surtout hors du chemin prévu. Testez les saisies invalides, les accès interdits et les ressources absentes. En plus du cas normal, on teste les refus et les données invalides.
+> await request(app).post('/produits').send({ prix: -1 }).expect(400);
+> await request(app).delete('/produits/1').expect(401);
+@ Couverture
+La couverture mesure les lignes exécutées par les tests. Un chiffre élevé ne prouve pas que les vérifications sont pertinentes : regardez surtout ce qui n’est pas testé.
+> npx vitest run --coverage
+@ CI
+L’intégration continue lance les tests à chaque proposition de changement. Une version cassée n’est ainsi pas fusionnée.
+> on: pull_request
+> jobs:
+>   test:
+>     runs-on: ubuntu-latest
+>     steps:
+>       - uses: actions/checkout@v4
+>       - run: npm ci && npm test
+? Écrivez un test qui vérifie que la fonction ttc ajoute 20 % à 5000.
+= Une attente suffit.
+> it('calcule le TTC', () => {
+>   expect(ttc(5000)).toBe(6000);
+> });
+? Que faut-il remplacer par une doublure dans un test d’inscription : la validation ou l’envoi d’e-mail ?
+= L’envoi d’e-mail, qui est externe. La validation fait partie du code testé.
+? Pourquoi des tests réussissent-ils seuls mais échouent ensemble ?
+= Ils partagent un état, souvent la base ou une variable globale : il faut réinitialiser avant chaque test.

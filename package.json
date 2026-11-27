@@ -1,0 +1,44 @@
+{
+  "name": "formeo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Formeo — plateforme de formation en ligne (React, Node.js, PostgreSQL).",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "predev": "node scripts/setup.mjs",
+    "dev": "concurrently -k -n shared,api,web -c gray,cyan,magenta \"npm run dev -w @formeo/shared\" \"npm run dev -w @formeo/api\" \"node scripts/wait-for-api.mjs && npm run dev -w @formeo/web\"",
+    "build": "npm run build -w @formeo/shared && npm run build -w @formeo/api && npm run build -w @formeo/web",
+    "start": "node scripts/start.mjs",
+    "pretypecheck": "npm run build -w @formeo/shared",
+    "typecheck": "npm run typecheck -w @formeo/api && npm run typecheck -w @formeo/web",
+    "pretest": "node scripts/setup.mjs --no-seed",
+    "test": "npm run test -w @formeo/api && npm run test -w @formeo/web",
+    "db:up": "docker compose up -d --wait db",
+    "db:down": "docker compose down",
+    "db:migrate": "npm run db:migrate -w @formeo/api --",
+    "db:seed": "npm run db:seed -w @formeo/api",
+    "db:catalogue": "npm run db:catalogue -w @formeo/api --",
+    "db:studio": "npm run db:studio -w @formeo/api",
+    "format": "prettier --write ."
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1",
+    "prettier": "^3.6.2"
+  },
+  "overrides": {
+    "vite": "^7.3.7",
+    "effect": "^3.22.5"
+  },
+  "allowScripts": {
+    "prisma": true,
+    "@prisma/engines": true,
+    "esbuild": true
+  }
+}

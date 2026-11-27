@@ -1,0 +1,408 @@
+=== 1
+@ Data engineer / analyst / scientist
+L’ingénieur de données construit les circuits qui amènent des données fiables. L’analyste les interroge pour répondre à des questions. Le scientifique bâtit des modèles pour prévoir ou classer.
+> ingénieur : charger les ventes chaque nuit
+> analyste  : expliquer la baisse d’une région
+> scientifique : prévoir les ruptures de stock
+@ Base opérationnelle (OLTP)
+Elle enregistre l’activité en cours : commandes, paiements, stocks. Elle traite beaucoup de petites opérations rapides et doit rester disponible.
+> INSERT INTO commandes (client_id, montant) VALUES (42, 25000);
+@ Entrepôt (OLAP)
+Il rassemble l’historique de plusieurs sources, organisé pour des questions qui lisent beaucoup de lignes. L’analyse n’y gêne pas l’application en service.
+> SELECT annee, ville, SUM(montant) FROM faits_ventes GROUP BY annee, ville;
+@ Data lake
+C’est un grand espace de stockage qui garde les fichiers tels qu’ils arrivent, à faible coût. Sans catalogue ni règles, il devient un dépotoir impossible à exploiter. C’est dans un data lake que l’on stocke des fichiers bruts de formats variés.
+> lac/ventes/2026/11/27/ventes.parquet
+@ Lots / flux
+Un traitement par lots travaille périodiquement sur un ensemble de données ; un traitement en flux réagit à chaque événement. Le second est plus complexe : ne le choisissez que si le délai l’exige.
+> lot  : chaque nuit à 2 h
+> flux : alerte de fraude en quelques secondes
+@ pwd, ls, cd
+Ces commandes indiquent le dossier courant, listent son contenu et changent de dossier. Ce sont les premiers repères sur un serveur sans interface.
+> pwd
+> ls -lh
+> cd /var/donnees
+> cd ..
+@ mkdir, cp, mv, rm
+On crée des dossiers, copie, déplace ou renomme, et supprime. La suppression est immédiate et sans corbeille : vérifiez la liste visée avant.
+> mkdir -p archives/2026
+> cp ventes.csv archives/2026/
+> mv ancien.csv nouveau.csv
+> rm temporaire.csv
+@ cat, head, tail, less
+Ces commandes affichent un fichier en entier, son début, sa fin ou page par page. La fin d’un journal se suit en direct.
+> head -n 5 ventes.csv
+> tail -f traitement.log
+> less gros_fichier.csv
+@ grep, wc, sort, uniq, cut
+Elles cherchent des lignes, les comptent, les trient, retirent les répétitions voisines et extraient des colonnes. Il faut trier avant de compter les doublons.
+> grep "ERREUR" traitement.log
+> wc -l ventes.csv
+> cut -d';' -f2 ventes.csv | sort | uniq -c
+@ Tube et redirection
+Le tube envoie le résultat d’une commande à la suivante. Un chevron écrit dans un fichier en l’écrasant, deux chevrons ajoutent à la fin.
+> grep "Tana" ventes.csv | wc -l
+> date > rapport.txt
+> echo "terminé" >> rapport.txt
+@ chmod, chown
+Chaque fichier a un propriétaire et des droits de lecture, d’écriture et d’exécution. Donnez le minimum nécessaire.
+> chmod 750 charger.sh        # propriétaire : tout ; groupe : lire, exécuter
+> chown etl:etl charger.sh
+@ ssh, scp
+La première ouvre une session chiffrée sur une machine distante, la seconde copie des fichiers par le même canal. Une clé remplace avantageusement le mot de passe.
+> ssh etl@serveur.mg
+> scp ventes.csv etl@serveur.mg:/var/donnees/
+@ cron
+Ce service lance des commandes à heures fixes. La ligne donne la minute, l’heure, le jour du mois, le mois et le jour de la semaine.
+> 0 2 * * * /opt/etl/charger.sh >> /var/log/etl.log 2>&1
+> # tous les jours à 2 h 00
+@ SELECT, WHERE, GROUP BY, JOIN
+Ces clauses suffisent à contrôler un chargement : choisir des colonnes, filtrer, totaliser par groupe et relier des tables.
+> SELECT c.ville, COUNT(*) AS lignes
+> FROM ventes v JOIN clients c ON c.id = v.client_id
+> WHERE v.date_vente = DATE '2026-11-27'
+> GROUP BY c.ville;
+@ CREATE TABLE, INSERT
+La première instruction définit une table avec ses types et contraintes, la seconde y ajoute des lignes.
+> CREATE TABLE ventes (id INT PRIMARY KEY, montant INT NOT NULL);
+> INSERT INTO ventes (id, montant) VALUES (1, 25000), (2, 8000);
+? Comptez les lignes contenant « ERREUR » dans traitement.log.
+= grep sélectionne, wc compte.
+> grep "ERREUR" traitement.log | wc -l
+? Planifiez un script tous les lundis à 6 h 30.
+= Le cinquième champ désigne le jour de semaine, 1 pour lundi.
+> 30 6 * * 1 /opt/etl/hebdo.sh
+? Pourquoi ne pas faire les rapports directement sur la base opérationnelle ?
+= Les lectures lourdes ralentissent l’activité en cours et cette base ne garde pas forcément l’historique ; un entrepôt est fait pour cela.
+=== 2
+@ Variables et types
+Une variable nomme une valeur ; Python déduit son type : entier, décimal, texte, booléen ou absence de valeur. On convertit explicitement quand il le faut.
+> quantite = 3          # int
+> prix = 2500.0         # float
+> ville = "Tana"        # str
+> remise = None
+> total = int("42") + 1
+@ Collections
+La liste garde un ordre, le dictionnaire associe des clés à des valeurs, l’ensemble supprime les doublons et le tuple ne change pas.
+> ventes = [25000, 8000]
+> client = {"id": 42, "ville": "Tana"}
+> villes = {"Tana", "Toliara"}
+@ Conditions et boucles
+Une condition choisit les instructions à exécuter ; la boucle for parcourt une collection et while répète tant qu’une condition est vraie. L’indentation délimite les blocs.
+> for montant in ventes:
+>     if montant > 10000:
+>         print("grande vente", montant)
+@ Fonctions
+Une fonction regroupe un traitement réutilisable, avec des paramètres et une valeur renvoyée.
+> def total(lignes, remise=0):
+>     return sum(lignes) - remise
+@ Exceptions
+Une erreur interrompt le programme si elle n’est pas traitée. Attrapez les erreurs attendues, précisément, et libérez les ressources dans finally.
+> try:
+>     montant = int(texte)
+> except ValueError:
+>     montant = None
+> finally:
+>     print("ligne traitée")
+@ Modules
+Un module apporte des fonctions prêtes à l’emploi. Certains sont fournis avec Python, les autres s’installent avec pip.
+> import csv
+> from pathlib import Path
+> # pip install pandas requests
+@ with open(...)
+Ce bloc ouvre un fichier et le ferme automatiquement, même en cas d’erreur. Précisez l’encodage.
+> with open("ventes.txt", encoding="utf-8") as f:
+>     for ligne in f:
+>         print(ligne.strip())
+@ csv et json
+Ces bibliothèques lisent et écrivent les deux formats d’échange les plus courants, en gérant les guillemets et les séparateurs.
+> import csv, json
+> with open("v.csv", newline="", encoding="utf-8") as f:
+>     lignes = list(csv.DictReader(f, delimiter=";"))
+> json.dumps(lignes, ensure_ascii=False)
+@ pathlib
+Un objet chemin évite de coller des textes à la main et fonctionne sur tous les systèmes.
+> dossier = Path("donnees") / "2026"
+> dossier.mkdir(parents=True, exist_ok=True)
+> for fichier in dossier.glob("*.csv"):
+>     print(fichier.name)
+@ DataFrame
+C’est un tableau à colonnes nommées. Après le chargement, on vérifie les premières lignes, les types et les valeurs manquantes.
+> df = pd.read_csv("ventes.csv", sep=";")
+> df.head()
+> df.info()
+@ Sélection et filtre
+On choisit des colonnes par leur nom et des lignes par une condition. La méthode loc combine les deux en une seule écriture.
+> df.loc[df["montant"] > 10000, ["ville", "montant"]]
+@ Nettoyage
+Les lignes incomplètes, les doublons et les mauvais types faussent les résultats. Traitez-les explicitement et notez combien de lignes ont changé.
+> df = df.drop_duplicates()
+> df = df.dropna(subset=["montant"])
+> df["montant"] = df["montant"].astype(int)
+@ Agrégation et jointure
+On totalise par groupe et l’on rapproche deux tableaux par une colonne commune. Ces deux opérations préparent la plupart des tableaux de restitution.
+> totaux = df.groupby("ville", as_index=False)["montant"].sum()
+> complet = df.merge(clients, on="client_id", how="left")
+@ Export
+Le résultat s’écrit dans un fichier ou une base. Parquet conserve les types et prend moins de place que CSV.
+> df.to_csv("propre.csv", index=False)
+> df.to_parquet("propre.parquet")
+> df.to_sql("ventes", moteur, if_exists="append", index=False)
+@ requests.get
+Cette fonction interroge une API. Passez les paramètres et les en-têtes séparément et fixez toujours un délai maximal.
+> r = requests.get(url, params={"page": 1},
+>     headers={"Accept": "application/json"}, timeout=10)
+@ Réponse
+Vérifiez le code avant d’utiliser les données ; une méthode lève une erreur si le serveur a refusé la demande. La méthode raise_for_status signale une réponse HTTP en erreur.
+> r.raise_for_status()
+> donnees = r.json()
+> print(r.status_code)
+@ Pagination
+Les API renvoient les listes par morceaux. On demande les pages jusqu’à en recevoir une vide ou jusqu’au dernier lien annoncé.
+> page, tout = 1, []
+> while True:
+>     lot = requests.get(url, params={"page": page}, timeout=10).json()
+>     if not lot: break
+>     tout.extend(lot); page += 1
+@ Secrets
+Une clé d’API ne s’écrit pas dans le code. Lisez-la dans l’environnement et excluez les fichiers de réglages du dépôt.
+> import os
+> cle = os.environ["API_KEY"]
+? Écrivez une fonction qui renvoie le total des montants supérieurs à 10000.
+= Une somme avec condition suffit.
+> def gros_total(montants):
+>     return sum(m for m in montants if m > 10000)
+? Avec pandas, calculez le total par ville après suppression des doublons.
+= On nettoie puis on regroupe.
+> df.drop_duplicates().groupby("ville")["montant"].sum()
+? Un script d’appel d’API reste bloqué sans fin. Qu’ajouter ?
+= Un délai maximal avec timeout, et la vérification du code de réponse avec raise_for_status.
+=== 3
+@ Extraire, transformer, charger
+On lit les sources, on nettoie et on met en forme les données dans un outil intermédiaire, puis on les écrit dans la destination.
+> CSV → contrôle et calculs → entrepôt
+@ ELT
+On charge d’abord les données brutes dans l’entrepôt, puis on les transforme avec des requêtes. La puissance de l’entrepôt est mise à profit et le brut reste disponible.
+> charger raw.ventes ; puis CREATE TABLE propre.ventes AS SELECT …
+@ Zone de transit
+C’est un espace intermédiaire où les données arrivent avant d’être vérifiées. Une anomalie n’atteint pas les tables utilisées par les rapports.
+> staging.ventes → contrôles → entrepot.faits_ventes
+@ Studio et jobs
+Le studio Talend permet de dessiner les traitements : on pose des composants, on les relie et on exécute le job.
+> Nouveau job → glisser les composants → relier → Exécuter
+@ Métadonnées
+Les connexions et les structures de fichiers enregistrées au référentiel se réutilisent dans tous les jobs. Un changement se fait à un seul endroit.
+> Référentiel → Métadonnées → Connexion base « entrepot »
+@ tDBInput / tDBOutput
+Le premier lit le résultat d’une requête ; le second écrit dans une table en insérant ou en mettant à jour.
+> tDBInput : SELECT * FROM staging.ventes WHERE charge = false
+> tDBOutput : table faits_ventes, action Insert
+@ tMap
+Il relie le flux principal à des tables de référence, calcule des colonnes et envoie les lignes non trouvées vers une sortie de rejet.
+> jointure sur client_id ; non trouvé → sortie « rejets »
+> montant = row1.quantite * row1.prix
+@ tAggregateRow, tSortRow, tFilterRow
+Ils totalisent par groupe, trient les lignes et écartent celles qui ne respectent pas une condition.
+> tFilterRow (montant > 0) → tAggregateRow (somme par ville) → tSortRow
+@ Contextes
+Les valeurs propres à chaque environnement sont regroupées et choisies au lancement. Le mot de passe d’une base se place dans un contexte ou un coffre, hors du job.
+> context.db_host, context.dossier_source
+@ Insertion / mise à jour
+La clé indique si la ligne existe déjà : on l’ajoute ou on la modifie. Sans cette règle, relancer le job crée des doublons.
+> action sur les données : « Update or insert » ; clé : numero_commande
+@ Incrémental
+On ne charge que les données nouvelles ou modifiées depuis le dernier passage, repérées par une date ou un numéro conservé.
+> WHERE modifie_le > context.derniere_execution
+@ Erreurs
+Un composant dédié recueille les exceptions pour les journaliser. Le job doit pouvoir être relancé après correction sans dupliquer les données.
+> tLogCatcher → tFileOutputDelimited (erreurs.log)
+? Un job relancé a doublé les lignes. Comment le rendre rejouable ?
+= Écrire en insertion ou mise à jour selon une clé unique, ou effacer la période traitée avant de la recharger.
+? Quelle différence entre ETL et ELT ?
+= En ETL la transformation a lieu avant l’écriture ; en ELT on charge le brut puis on transforme dans l’entrepôt.
+? Que faire des lignes dont le client est inconnu ?
+= Les envoyer vers un fichier de rejets avec le motif, les corriger à la source puis les recharger.
+=== 4
+@ DAG
+Un traitement Airflow est un graphe de tâches orienté et sans boucle : on sait toujours ce qui doit précéder quoi. Un DAG est un graphe de tâches sans cycle : il décrit des tâches et leur ordre, sans boucle.
+> extraire → transformer → charger → vérifier
+@ Tâche et opérateur
+Une tâche est une étape du graphe ; l’opérateur définit ce qu’elle fait : exécuter du code Python, une commande ou une requête.
+> BashOperator(task_id="lister", bash_command="ls /donnees")
+@ Dépendances
+Les chevrons indiquent l’ordre : la tâche de droite attend la réussite de celle de gauche. Des listes permettent des étapes parallèles.
+> extraire >> transformer >> charger
+> extraire >> [controle_a, controle_b] >> charger
+@ Planification
+On fixe la fréquence et la date de départ. Le rattrapage exécute les périodes passées s’il est activé. Avec schedule="@daily", Airflow lance le traitement chaque jour.
+> @dag(schedule="0 2 * * *", start_date=datetime(2026, 1, 1), catchup=False)
+@ Exécution
+Chaque exécution correspond à une période de données précise. Le code doit traiter cette période, et non « aujourd’hui », pour pouvoir être rejoué.
+> chemin = f"ventes/{ds}.csv"     # ds : date logique de l’exécution
+@ Scheduler
+Le planificateur lit les graphes, décide quelles tâches sont prêtes et les met en file.
+> s’il est arrêté, aucune tâche ne démarre
+@ Executor et workers
+L’exécuteur choisit comment lancer les tâches ; les workers sont les processus ou machines qui les exécutent.
+> LocalExecutor : une machine ; CeleryExecutor : plusieurs workers
+@ Interface web
+Elle montre le graphe, l’historique des exécutions, les journaux et permet de relancer une tâche échouée.
+> clic sur la tâche rouge → Logs → Clear pour relancer
+@ Décorateurs
+Les décorateurs transforment des fonctions Python en graphe et en tâches ; les dépendances se déduisent des appels.
+> @task
+> def extraire(): return "ventes.csv"
+> @task
+> def charger(chemin): print(chemin)
+> charger(extraire())
+@ BashOperator
+Il exécute une commande du système, comme un script existant. Un code de sortie non nul fait échouer la tâche.
+> BashOperator(task_id="archiver", bash_command="gzip /donnees/{{ ds }}.csv")
+@ Connexions et variables
+Les adresses, identifiants et réglages sont enregistrés dans Airflow et non dans le code des graphes.
+> hook = PostgresHook(postgres_conn_id="entrepot")
+> seuil = Variable.get("seuil_lignes", default_var="1000")
+@ XCom
+Les tâches échangent de petites informations, comme un chemin ou un compte. Les gros volumes passent par un stockage, pas par ce mécanisme.
+> return {"fichier": chemin, "lignes": 1280}
+@ Reprises
+Une panne passagère se résout souvent en réessayant après un délai. La tâche doit être rejouable sans créer de doublons.
+> default_args={"retries": 3, "retry_delay": timedelta(minutes=5)}
+@ Alertes
+Un message prévient l’équipe quand une tâche échoue définitivement, avec le lien vers les journaux.
+> on_failure_callback=prevenir_equipe
+@ Journaux
+Chaque tentative de chaque tâche possède son journal. C’est le premier endroit à consulter pour comprendre un échec.
+> logging.info("lignes chargées : %s", n)
+? Écrivez les dépendances pour que deux contrôles suivent l’extraction et précèdent le chargement.
+= On utilise une liste.
+> extraire >> [controle_format, controle_volume] >> charger
+? Pourquoi éviter la date du jour dans le code d’une tâche ?
+= Rejouer une ancienne période traiterait les données d’aujourd’hui. On utilise la date logique de l’exécution.
+? Une tâche échoue parfois à cause du réseau. Que configurer ?
+= Des reprises avec un délai d’attente, et une alerte si toutes les tentatives échouent.
+=== 5
+@ Fait
+Un fait est un événement mesuré, comme une vente, avec ses montants et les clés vers les dimensions. La table de faits contient les mesures et les clés des dimensions : ce sont les mesures à analyser.
+> faits_ventes(date_id, produit_id, client_id, quantite, montant)
+@ Dimension
+Elle décrit le contexte d’un fait et sert à filtrer et regrouper. Un client, un produit ou une date sont des dimensions courantes.
+> dim_client(client_sk, nom, ville, segment)
+@ Étoile / flocon
+En étoile, chaque dimension tient dans une table. En flocon, elle est découpée en plusieurs tables liées, ce qui ajoute des jointures. L’étoile est plus simple à interroger.
+> étoile : dim_produit(nom, categorie)
+> flocon : dim_produit → dim_categorie
+@ Grain
+C’est la définition précise d’une ligne de la table de faits. Il se décide en premier, car il fixe les questions possibles.
+> une ligne par produit et par ticket de caisse
+@ Clé de substitution
+L’entrepôt attribue son propre identifiant à chaque ligne de dimension, indépendant des codes des sources qui peuvent changer ou se répéter.
+> client_sk SERIAL PRIMARY KEY, client_code_source TEXT
+@ Mesures
+Une mesure additive se somme sur tous les axes ; une semi-additive, comme un stock, ne se somme pas dans le temps ; une non additive, comme un taux, se recalcule.
+> montant : additive ; stock : semi-additive ; taux de marge : non additive
+@ Historisation
+Quand une information change, le type 1 écrase l’ancienne valeur ; le type 2 ajoute une ligne avec des dates de validité et conserve le passé.
+> client 42 | Tana     | du 2025-01-01 au 2026-06-30
+> client 42 | Toamasina| du 2026-07-01 à aujourd’hui
+@ CREATE SCHEMA
+Les schémas rangent les tables par zone et permettent des droits distincts. On sépare par exemple les données brutes des tables publiées.
+> CREATE SCHEMA staging;
+> CREATE SCHEMA entrepot;
+@ Types
+Choisissez des types exacts : les montants en numérique ou en entier, les instants avec leur fuseau.
+> montant numeric(12,2), cree_le timestamptz, jour date
+@ Contraintes
+La base refuse les données incohérentes : clé en double, référence absente ou valeur hors règle.
+> id integer PRIMARY KEY,
+> client_sk integer REFERENCES dim_client,
+> quantite integer CHECK (quantite > 0)
+@ Index
+Un index accélère les filtres et les jointures sur les colonnes choisies, au prix d’écritures un peu plus lentes.
+> CREATE INDEX ON entrepot.faits_ventes (date_id);
+@ Vue et vue matérialisée
+Une vue est une requête enregistrée, recalculée à chaque lecture. La version matérialisée stocke le résultat et doit être rafraîchie.
+> CREATE MATERIALIZED VIEW ventes_mois AS SELECT …;
+> REFRESH MATERIALIZED VIEW ventes_mois;
+@ COPY
+Cette commande charge un fichier en une opération, bien plus vite que des insertions une à une.
+> \copy staging.ventes FROM 'ventes.csv' WITH (FORMAT csv, HEADER, DELIMITER ';')
+? Quel grain choisir pour analyser les ventes par produit et par jour ?
+= Une ligne par produit, magasin et jour, ou plus fin (par ligne de ticket) si l’on veut aussi le panier.
+? Un client déménage et l’on veut garder les ventes passées rattachées à son ancienne ville. Que faire ?
+= Une dimension de type 2 : nouvelle ligne avec dates de validité et nouvelle clé de substitution.
+? Peut-on additionner les stocks quotidiens sur un mois ?
+= Non, la mesure est semi-additive : on prend le stock de fin de période ou la moyenne.
+=== 6
+@ IaaS, PaaS, SaaS
+Avec l’infrastructure, on loue des machines et l’on gère le reste ; avec la plateforme, le fournisseur gère le système ; avec le logiciel en service, on utilise directement l’application.
+> IaaS : machine virtuelle ; PaaS : base gérée ; SaaS : messagerie en ligne
+@ AWS, Azure, GCP
+Ce sont les trois grands fournisseurs, aux services comparables sous des noms différents. Le choix dépend des compétences, des contrats et de la localisation.
+> stockage : S3 / Blob Storage / Cloud Storage
+@ Stockage objet
+Les fichiers sont déposés dans des conteneurs et désignés par une clé. La capacité est quasi illimitée et le coût faible. Le stockage objet, ce sont des fichiers accessibles par une clé.
+> aws s3 cp ventes.parquet s3://entreprise-donnees/ventes/2026/
+@ Entrepôts
+Les entrepôts gérés exécutent des requêtes SQL sur de grands volumes sans administrer de serveurs.
+> SELECT ville, SUM(montant) FROM entrepot.ventes GROUP BY ville;
+@ Régions et accès
+La région détermine où les données sont stockées. La gestion des identités accorde à chaque personne ou programme les seuls droits nécessaires.
+> rôle « etl » : lire le dossier brut, écrire le dossier propre
+@ Facturation
+On paie selon le stockage, le calcul et les transferts. Fixez un budget avec alerte et arrêtez ce qui ne sert plus.
+> alerte à 80 % du budget mensuel
+@ Les V
+On parle de données massives quand la quantité, la rapidité d’arrivée ou la diversité des formats dépassent ce qu’une machine traite confortablement.
+> volume : téraoctets ; vitesse : milliers d’événements par seconde ; variété : textes, images
+@ Calcul distribué
+Le travail est découpé en parts traitées en même temps sur plusieurs machines, puis les résultats sont réunis. Déplacer les données entre machines coûte cher.
+> 100 fichiers répartis sur 10 nœuds → 10 fichiers chacun
+@ Spark
+Spark répartit des traitements sur un groupe de machines et garde les données en mémoire quand c’est utile. On l’écrit avec des DataFrames proches de ceux de pandas.
+> df.groupBy("ville").sum("montant").show()
+@ Kafka
+C’est un journal d’événements partagé : des producteurs écrivent dans des sujets et des consommateurs les lisent à leur rythme.
+> caisse → sujet « ventes » → tableau de bord et entrepôt
+@ Parquet
+Ce format range les données colonne par colonne avec compression. Une requête ne lit que les colonnes utiles.
+> df.write.parquet("lac/ventes/")
+? Une requête ne lit que deux colonnes sur cinquante. Pourquoi Parquet aide-t-il ?
+= Il permet de lire uniquement ces colonnes, bien compressées, au lieu de parcourir chaque ligne entière.
+? Quel droit donner à un programme qui dépose des fichiers ?
+= Le seul droit d’écriture dans le dossier concerné, sans droits d’administration ni de suppression.
+? Citez une mesure pour éviter une facture surprise.
+= Définir un budget avec alertes et arrêter automatiquement les ressources inutilisées.
+=== 7
+@ Sources
+Recensez chaque source, son format, sa fréquence, son responsable et ce qui se passe quand elle manque.
+> caisse (CSV, chaque soir) ; fournisseurs (API) ; clients (base)
+@ Étapes
+Un pipeline enchaîne la collecte, la vérification, la mise en forme, l’écriture et la mise à disposition. Chaque étape a une entrée et une sortie claires.
+> collecter → contrôler → transformer → charger → publier
+@ Rejouable
+Relancer une exécution doit donner le même résultat, sans doublons. On remplace la période traitée au lieu d’ajouter à l’aveugle. Un pipeline est rendu rejouable pour le relancer sans créer de doublons.
+> DELETE FROM faits WHERE jour = '2026-11-27';
+> INSERT INTO faits SELECT * FROM staging WHERE jour = '2026-11-27';
+@ Journalisation
+Notez le nombre de lignes lues, rejetées et écrites ainsi que la durée. Une chute soudaine se repère tout de suite.
+> lues=1280 rejetées=3 écrites=1277 durée=42s
+@ Schéma
+Un dessin montre d’où viennent les données, par où elles passent et où elles arrivent.
+> [CSV] → [staging] → [entrepôt] → [tableau de bord]
+@ Guide
+Il explique comment lancer le traitement, surveiller son état et réagir aux pannes fréquentes. La documentation doit contenir au minimum le lancement et le dépannage.
+> si « fichier absent » : vérifier le dépôt de 22 h puis relancer l’extraction
+@ Git
+Le code, les requêtes et les réglages sans secrets sont versionnés. On peut revenir en arrière et relire les changements.
+> git add pipelines/ && git commit -m "Ajoute le contrôle des volumes"
+? Rendez rejouable l’insertion des ventes d’un jour.
+= Supprimer les lignes du jour puis les insérer, dans une transaction.
+> BEGIN;
+> DELETE FROM faits WHERE jour = :jour;
+> INSERT INTO faits SELECT * FROM staging WHERE jour = :jour;
+> COMMIT;
+? Quelles trois mesures journaliser à chaque exécution ?
+= Les lignes lues, les lignes écrites ou rejetées, et la durée.
+? Que doit contenir le guide pour une personne qui prend la suite ?
+= La commande de lancement, la façon de vérifier le résultat et la conduite à tenir pour les pannes connues.

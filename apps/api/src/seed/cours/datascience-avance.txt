@@ -1,0 +1,232 @@
+=== 1
+@ Neurone et couche
+Un neurone multiplie ses entrées par des poids, les additionne avec un biais puis applique une fonction d’activation. Une couche réunit de nombreux neurones et un réseau empile plusieurs couches.
+> sortie = activation(w1·x1 + w2·x2 + b)
+@ Activations
+Elles introduisent la non-linéarité. ReLU, simple et efficace, sert entre les couches ; la sigmoïde donne une probabilité binaire ; softmax répartit des probabilités entre plusieurs classes.
+> ReLU(x) = max(0, x)
+> softmax : les sorties sont positives et somment à 1
+@ Perte
+Ce nombre mesure l’erreur à minimiser. On utilise l’entropie croisée pour classer et l’erreur quadratique pour prédire une valeur.
+> nn.CrossEntropyLoss()     # attend les scores bruts, sans softmax
+> nn.MSELoss()
+@ Gradient et rétropropagation
+Le gradient indique comment la perte change quand un poids varie. La rétropropagation le calcule couche par couche, de la sortie vers l’entrée. La rétropropagation sert à calculer comment ajuster les poids.
+> perte.backward()          # remplit les .grad des paramètres
+@ Optimiseurs
+Ils mettent à jour les poids à partir des gradients. SGD avance directement ; Adam adapte le pas de chaque paramètre et converge souvent plus vite. On appelle zero_grad() car les gradients s’accumulent sinon.
+> opt = torch.optim.AdamW(modele.parameters(), lr=3e-4)
+> opt.step() ; opt.zero_grad()
+@ Époque, lot, taux d'apprentissage
+Une époque est un passage sur toutes les données, un lot le groupe traité avant chaque mise à jour, et le taux d’apprentissage la taille du pas. Trop grand, l’apprentissage diverge ; trop petit, il traîne.
+> 10 000 exemples, lot 100 → 100 mises à jour par époque
+@ Tenseur
+C’est un tableau à plusieurs dimensions, placé sur le processeur ou la carte graphique. Données et modèle doivent être au même endroit.
+> x = torch.rand(32, 10).to("cuda")
+> x.shape
+@ nn.Module
+Le modèle est une classe qui déclare ses couches et décrit le calcul dans la méthode forward.
+> class Reseau(nn.Module):
+>     def __init__(self):
+>         super().__init__(); self.couches = nn.Sequential(nn.Linear(10, 32), nn.ReLU(), nn.Linear(32, 2))
+>     def forward(self, x): return self.couches(x)
+@ Dataset et DataLoader
+Le premier fournit un exemple à la fois ; le second forme des lots, les mélange et charge en parallèle.
+> chargeur = DataLoader(jeu, batch_size=64, shuffle=True)
+> for x, y in chargeur: ...
+@ train() / eval()
+Certaines couches se comportent différemment selon la phase. Basculez en mode évaluation avant de mesurer.
+> modele.train()   # dropout actif
+> modele.eval()    # dropout coupé, statistiques figées
+@ no_grad
+Pendant l’évaluation, on désactive le calcul des gradients pour gagner de la mémoire et du temps.
+> with torch.no_grad():
+>     sorties = modele(x)
+@ Dropout, weight decay
+Le premier éteint au hasard des neurones pendant l’apprentissage ; le second pénalise les grands poids. Les deux limitent le surapprentissage.
+> nn.Dropout(0.3)
+> AdamW(params, lr=1e-3, weight_decay=0.01)
+@ Arrêt anticipé
+On arrête quand la perte de validation ne s’améliore plus depuis plusieurs époques, et l’on garde le meilleur modèle.
+> if perte_val < meilleure: meilleure = perte_val; attente = 0; sauvegarder()
+> else: attente += 1;  si attente == 5 : arrêter
+@ Normalisation par lot
+Elle recentre les activations d’un lot, ce qui stabilise et accélère l’apprentissage.
+> nn.BatchNorm1d(32)
+? Écrivez la boucle minimale d’une mise à jour.
+= Calcul, perte, remise à zéro, rétropropagation et pas.
+> opt.zero_grad(); perte = critere(modele(x), y); perte.backward(); opt.step()
+? Combien de mises à jour par époque pour 5 000 exemples avec des lots de 50 ?
+= 5 000 / 50 = 100 mises à jour.
+? Pourquoi appeler eval() et no_grad avant de mesurer la validation ?
+= eval() coupe le dropout et fige les statistiques de normalisation ; no_grad évite de calculer des gradients inutiles.
+=== 2
+@ Filtre, pas, remplissage
+Une convolution fait glisser un petit filtre sur l’image. Le pas fixe le déplacement et le remplissage ajoute une bordure pour conserver la taille.
+> nn.Conv2d(3, 16, kernel_size=3, stride=1, padding=1)
+@ Pooling
+Cette opération réduit la taille en gardant la valeur maximale ou moyenne de petites zones.
+> nn.MaxPool2d(2)        # 224×224 → 112×112
+@ Architectures
+Des réseaux éprouvés existent déjà : ResNet utilise des raccourcis qui facilitent l’apprentissage profond, EfficientNet équilibre précision et coût.
+> torchvision.models.resnet50(weights="DEFAULT")
+@ Redimensionner et normaliser
+Un modèle préentraîné attend la même taille et la même normalisation que lors de son apprentissage.
+> poids = ResNet50_Weights.DEFAULT
+> preparer = poids.transforms()
+@ Augmentation
+Des variations réalistes des images d’entraînement améliorent la généralisation. Elles ne doivent pas changer la réponse. Une augmentation doit être réaliste pour la tâche.
+> RandomHorizontalFlip(), RandomRotation(10), ColorJitter(0.2)
+@ Geler
+On conserve les poids appris et l’on n’entraîne que la nouvelle dernière couche, utile avec peu de données. L’avantage du transfert d’apprentissage : obtenir de bons résultats avec peu de données, en pouvant réutiliser un modèle déjà entraîné avec peu de données.
+> for p in modele.parameters(): p.requires_grad = False
+> modele.fc = nn.Linear(modele.fc.in_features, 3)
+@ Affiner
+Ensuite, on libère certaines couches et on les ajuste avec un très petit taux pour ne pas détruire les acquis.
+> opt = AdamW(modele.parameters(), lr=1e-5)
+@ Classification, détection, segmentation
+La première nomme l’image, la deuxième localise des objets par des rectangles, la troisième désigne la classe de chaque pixel.
+> « feuille malade » · rectangle autour des taches · contour exact des taches
+@ Métriques
+L’exactitude et le F1 jugent la classification ; l’IoU mesure le recouvrement des zones et le mAP la qualité d’une détection.
+> IoU = surface commune / surface totale réunie
+? Vous n’avez que 500 images. Quelle stratégie ?
+= Partir d’un modèle préentraîné, geler la base, entraîner la tête, augmenter les images puis affiner doucement.
+? Quelle taille après un pooling 2×2 sur une image 128×128 ?
+= 64×64.
+? Pourquoi un retournement vertical est-il parfois une mauvaise augmentation ?
+= S’il produit une image impossible ou change la réponse, par exemple pour des chiffres ou des panneaux.
+=== 3
+@ Tokenisation
+Le texte est découpé en mots ou morceaux de mots puis transformé en numéros que le modèle comprend.
+> « formations » → ["form", "##ations"] → [4821, 9032]
+@ Embeddings
+Chaque token devient un vecteur ; des mots de sens proche obtiennent des vecteurs voisins.
+> nn.Embedding(taille_vocabulaire, 256)
+@ Attention
+Pour interpréter un mot, le modèle pondère les autres mots de la phrase selon leur utilité. L’attention pondère les mots utiles pour chacun.
+> « La banque de la rivière » : « rivière » éclaire le sens de « banque »
+@ Transformeur
+Cette architecture repose sur l’attention. L’encodeur comprend un texte ; le décodeur en produit un ; certains modèles n’utilisent que l’une des deux parties.
+> encodeur : classification ; décodeur : génération ; les deux : traduction
+@ AutoTokenizer, AutoModel
+Ces classes chargent le découpeur et le modèle correspondant à un nom, de façon cohérente.
+> tok = AutoTokenizer.from_pretrained(nom)
+> modele = AutoModelForSequenceClassification.from_pretrained(nom, num_labels=3)
+@ pipeline
+Elle réunit préparation, modèle et résultat en une ligne pour les tâches courantes.
+> classer = pipeline("sentiment-analysis", model=nom)
+> classer("Service rapide et agréable")
+@ Trainer
+Cet objet gère la boucle d’apprentissage, l’évaluation et les sauvegardes pour affiner un modèle.
+> Trainer(model=modele, args=reglages, train_dataset=train, eval_dataset=val).train()
+@ Classification, extraction, résumé, traduction
+Ces tâches courantes diffèrent par leur sortie : une catégorie, des éléments repérés dans le texte, un texte plus court ou un texte dans une autre langue.
+> extraction : « Rakoto, Antsirabe » → personne, lieu
+@ F1, exactitude
+Pour classer des textes, on regarde l’exactitude et surtout le F1 par classe quand les catégories sont déséquilibrées.
+> classification_report(y_vrai, y_prevu)
+@ ROUGE, BLEU
+Ces scores comparent un texte produit à des textes de référence. Ils ne jugent ni la vérité ni le style : une relecture humaine reste nécessaire.
+> évaluer.load("rouge").compute(predictions=p, references=r)
+@ Langue
+Un modèle performant en anglais peut être faible en malgache ou sur un français local. Évaluez sur des textes réels de la langue visée. On évalue sur ses propres exemples, car le modèle peut mal convenir à votre langue ou domaine.
+> jeu de test de messages réels en malgache et en français
+? Chargez un découpeur et un modèle de classification à trois classes.
+= Les classes automatiques partent du même nom.
+> tok = AutoTokenizer.from_pretrained(nom)
+> modele = AutoModelForSequenceClassification.from_pretrained(nom, num_labels=3)
+? Un résumé obtient un bon score ROUGE mais contient une erreur. Que conclure ?
+= Le score mesure le recouvrement de mots, pas la vérité : une relecture des faits est nécessaire.
+? Pourquoi tester sur des messages en malgache si les utilisateurs l’écrivent ?
+= La performance varie fortement selon la langue ; un score en anglais ou en français ne la garantit pas.
+=== 4
+@ Courbes de perte
+Les courbes d’entraînement et de validation montrent si le modèle apprend, stagne ou mémorise. Quand la perte de validation remonte, c’est un début de surapprentissage.
+> validation qui remonte pendant que l’entraînement baisse : surapprentissage
+@ Surapprendre un lot
+Un modèle correct doit pouvoir mémoriser quelques exemples. S’il n’y parvient pas, le code ou les données ont un défaut.
+> entraîner sur 16 exemples jusqu’à une perte proche de zéro
+@ Gradients
+Des gradients énormes font diverger l’apprentissage ; des gradients minuscules le bloquent.
+> torch.nn.utils.clip_grad_norm_(modele.parameters(), 1.0)
+@ Taux d'apprentissage
+C’est le premier réglage à examiner quand l’apprentissage se passe mal. Essayez plusieurs ordres de grandeur.
+> 1e-2, 1e-3, 1e-4
+@ Données
+Des étiquettes fausses ou des images mal préparées limitent plus que l’architecture. Examinez des exemples au hasard avant de changer le modèle.
+> afficher 50 exemples avec leur étiquette
+@ Analyse d'erreurs
+On regroupe les erreurs par catégorie et condition pour savoir où collecter des données ou corriger.
+> 60 % des erreurs sur les photos prises de nuit
+@ MLflow, TensorBoard
+Ces outils enregistrent les réglages, les mesures et les modèles de chaque essai pour les comparer. L’intérêt du suivi d’expériences est de retrouver et comparer les réglages.
+> mlflow.log_params({"lr": 3e-4}); mlflow.log_metric("f1", 0.82)
+@ Graines et versions
+Fixer l’aléa et noter les versions du code, des données et des bibliothèques permet de reproduire un résultat.
+> torch.manual_seed(42)
+@ Points de sauvegarde
+On enregistre régulièrement le modèle et l’optimiseur pour reprendre après une coupure.
+> torch.save({"modele": modele.state_dict(), "opt": opt.state_dict(), "epoque": e}, chemin)
+? Un réseau affiche une perte qui devient « nan ». Citez deux corrections à essayer.
+= Réduire le taux d’apprentissage et limiter la norme des gradients ; vérifier aussi les valeurs des données.
+? Le modèle ne parvient pas à mémoriser 16 exemples. Que suspecter ?
+= Une erreur dans le code, les étiquettes ou la préparation, avant tout manque de données.
+? Que faut-il enregistrer pour reproduire un essai ?
+= Les réglages, la graine, les versions du code, des données et des bibliothèques, et les mesures obtenues.
+=== 5
+@ CPU, GPU
+Le processeur gère des tâches variées ; la carte graphique effectue des milliers de calculs identiques en parallèle, idéale pour les réseaux.
+> device = "cuda" if torch.cuda.is_available() else "cpu"
+@ Mémoire vidéo
+Le modèle, les données du lot et les gradients doivent y tenir. En cas de dépassement, réduisez le lot ou la taille des entrées. En cas de mémoire GPU saturée, réduire la taille de lot.
+> erreur « CUDA out of memory » → lot 64 → 32
+@ Précision mixte
+Les calculs utilisent des nombres sur 16 bits quand c’est sûr : plus rapide et moins gourmand en mémoire.
+> with torch.autocast("cuda"): sortie = modele(x)
+@ Accumulation de gradients
+On additionne les gradients de plusieurs petits lots avant de mettre à jour les poids, pour simuler un grand lot.
+> (perte / 4).backward() ; toutes les 4 itérations : opt.step()
+@ Chargement
+Des processus de chargement préparent les lots à l’avance pour que la carte ne reste pas inactive.
+> DataLoader(jeu, num_workers=4, pin_memory=True)
+@ Location à l'heure
+Une carte louée est facturée tant qu’elle est allumée, même sans calcul. Programmez son arrêt. On éteint une machine louée car elle est facturée au temps.
+> 8 h × tarif horaire ; arrêt automatique à la fin du script
+@ Instances interruptibles
+Moins chères, elles peuvent être reprises à tout moment par le fournisseur : sauvegardez souvent pour continuer ailleurs.
+> reprise depuis le dernier point de sauvegarde
+? La mémoire de la carte est dépassée. Citez trois solutions.
+= Réduire le lot, activer la précision mixte et accumuler les gradients, ou diminuer la taille des entrées.
+? Calculez le coût de 6 heures à 8 000 Ar l’heure, puis de la même durée oubliée allumée 18 heures de plus.
+= 48 000 Ar pour le calcul ; l’oubli ajoute 144 000 Ar.
+? Que prévoir avant d’utiliser une machine interruptible ?
+= Des sauvegardes régulières du modèle et de l’optimiseur, et une reprise automatique.
+=== 6
+@ Données et protocole
+Le rapport décrit l’origine des données, leur découpage et la façon d’évaluer. Ces informations permettent de juger la valeur des résultats.
+> 12 000 images, 70/15/15, séparées par parcelle
+@ Référence
+Le réseau est comparé à une méthode simple ou à un modèle préentraîné seulement gelé. Une référence simple sert à mesurer l’apport réel du réseau.
+> référence 78 % ; modèle affiné 91 %
+@ Résultats
+Les métriques par classe sont accompagnées d’exemples réussis et ratés. Un seul chiffre global masquerait les classes faibles.
+> tableau par classe + 10 erreurs commentées
+@ Limites
+On précise les conditions dans lesquelles le modèle ne doit pas être utilisé. Elles évitent un usage hors du domaine évalué. Le rapport doit mentionner les limites et cas d’échec.
+> déconseillé sur des photos floues ou d’autres cultures
+@ Courbes
+Les courbes sont fournies et commentées : à quelle époque le meilleur modèle a été retenu et pourquoi.
+> meilleur point à l’époque 12, surapprentissage ensuite
+@ Analyse d'erreurs
+Des exemples d’erreurs sont présentés avec leur cause probable et la piste d’amélioration.
+> confusion entre deux maladies aux taches semblables
+@ Coût
+On indique le temps de calcul et le matériel utilisés pour que l’expérience soit reproductible et chiffrée.
+> 3 h 20 sur une carte de 16 Go
+? Que présenter avec le score final pour qu’il soit crédible ?
+= Le protocole de découpage, la référence comparée, les résultats par classe et des exemples d’erreurs.
+? Citez une limite à annoncer pour un modèle de reconnaissance de feuilles.
+= Il n’a été évalué que sur certaines cultures et conditions de prise de vue ; ailleurs ses réponses ne sont pas garanties.
+? Les courbes montrent le meilleur résultat à l’époque 12 sur 30. Quel modèle livrer ?
+= Celui de l’époque 12, enregistré au meilleur point de validation.

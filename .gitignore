@@ -1,0 +1,12 @@
+node_modules/
+dist/
+coverage/
+.env
+.env.*
+!.env.example
+*.log
+*.tsbuildinfo
+apps/api/src/generated/
+
+# Sauvegardes locales de la base (données personnelles)
+backups/

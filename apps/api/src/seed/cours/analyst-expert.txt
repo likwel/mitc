@@ -1,0 +1,202 @@
+=== 1
+@ North Star
+C’est l’indicateur principal qui résume la valeur apportée aux clients et oriente les équipes. Il en existe un, compris de tous, accompagné de quelques indicateurs d’appui.
+> plateforme de livraison : nombre de commandes livrées à l’heure par semaine
+@ Arbre de métriques
+On décompose l’indicateur principal en facteurs que des équipes peuvent actionner. On voit alors où agir quand il baisse. Il montre les leviers qui composent le résultat.
+> chiffre = visiteurs × taux d’achat × panier moyen × fréquence
+@ Indicateur avancé / retardé
+Le premier bouge tôt et annonce le résultat ; le second confirme ce qui s’est passé, trop tard pour corriger. Il faut les deux.
+> avancé : essais lancés cette semaine
+> retardé : chiffre d’affaires du trimestre
+@ Garde-fous
+Des indicateurs surveillent qu’une progression ne se paie pas ailleurs, en qualité, en coût ou en satisfaction. Un indicateur de garde-fou sert à surveiller ce qu’un objectif pourrait dégrader.
+> objectif : plus de livraisons ; garde-fou : réclamations stables
+@ Fiche d'indicateur
+Elle écrit la définition exacte, la formule, ce qui est inclus ou exclu, la source, la fréquence et la personne responsable.
+> Client actif : ≥ 1 commande payée sur 30 jours glissants — source : ventes — resp. : Aina
+@ Cible
+Une cible se compare à une situation de départ et porte une échéance. Sans référence, un chiffre ne dit pas si l’on progresse.
+> passer de 12 % à 15 % de clients réguliers avant le 31 décembre
+@ Loi de Goodhart
+Quand une mesure devient un objectif, les comportements s’adaptent à la mesure au détriment du but réel. Combinez plusieurs mesures et observez les effets secondaires. Le risque, quand une mesure devient un objectif, est qu’on la manipule au détriment du but réel.
+> viser des appels courts → les agents raccrochent avant d’avoir résolu
+@ Indicateurs de vanité
+Ils montent flatteusement sans guider aucune action. Demandez ce qu’on ferait différemment s’ils changeaient.
+> comptes créés depuis le début (toujours croissant) contre comptes actifs
+@ Revue régulière
+Les priorités changent : examinez périodiquement la liste, supprimez les mesures inutilisées et mettez à jour les définitions.
+? Décomposez le chiffre d’affaires d’une boutique en ligne en quatre leviers.
+= Visiteurs, taux de conversion, panier moyen et fréquence d’achat.
+? Une équipe est jugée sur le nombre de tickets fermés. Quel risque et quel garde-fou ?
+= Fermer sans résoudre ; surveiller le taux de réouverture et la satisfaction.
+? Transformez « améliorer la fidélité » en cible vérifiable.
+= « Porter la part des clients ayant racheté dans les 90 jours de 25 % à 30 % avant fin juin. »
+=== 2
+@ Contrefactuel
+L’effet d’une action est la différence entre ce qui s’est passé et ce qui se serait passé sans elle. Ce second scénario n’est jamais observé : toute méthode cherche à l’estimer.
+> effet = ventes avec promotion − ventes sans promotion (inconnues)
+@ Confusion
+Une variable qui influence à la fois l’exposition à l’action et le résultat fabrique une association trompeuse. Un facteur de confusion est une variable liée à la fois à la cause supposée et à l’effet.
+> les meilleurs clients reçoivent le bon ET achètent plus
+@ Graphe causal (DAG)
+Un schéma de flèches entre variables rend les hypothèses discutables et indique lesquelles contrôler.
+> fidélité → bon reçu → achat
+> fidélité ─────────────→ achat
+@ Collisionneur
+C’est une variable causée par deux autres. La contrôler ou filtrer dessus crée une relation entre ses causes qui n’existait pas.
+> talent → embauche ← réseau
+> parmi les seuls embauchés, talent et réseau paraissent opposés
+@ Expérience aléatoire
+Le tirage au sort rend les groupes comparables, y compris sur les caractéristiques inconnues. C’est la preuve la plus solide quand elle est faisable et éthique.
+> 50 % reçoivent l’offre au hasard
+@ Différence de différences
+On compare l’évolution d’un groupe touché à celle d’un groupe non touché. La méthode suppose que sans l’action les deux auraient suivi des tendances parallèles. Son hypothèse clé : des tendances parallèles sans traitement.
+> traité : 100 → 130 ; témoin : 100 → 110 ; effet estimé : +20
+@ Appariement / score de propension
+Chaque individu traité est comparé à un non traité qui avait la même probabilité de l’être, d’après les caractéristiques observées. Les différences cachées restent un risque. L’appariement vise à comparer des individus semblables.
+> p = P(traité | âge, ancienneté, dépenses) puis appariement sur p
+@ Régression sur discontinuité
+Quand un seuil décide du traitement, les personnes juste au-dessus et juste au-dessous sont très semblables. L’écart au seuil mesure l’effet.
+> remise accordée dès 100 points : comparer 98–99 et 100–101
+@ Variables instrumentales
+On utilise un facteur qui modifie l’exposition sans agir directement sur le résultat. Trouver un instrument crédible est la partie difficile.
+> distance au point de vente → usage du service, sans autre effet supposé
+@ Contrôle synthétique
+Quand une seule région est traitée, on construit un témoin en combinant d’autres régions pour reproduire son passé.
+> Toamasina simulée = 0,6 × Mahajanga + 0,4 × Toliara
+@ Tests placebo
+On applique la méthode là où aucun effet n’est possible : date antérieure, groupe non concerné. Un effet trouvé signale un biais.
+> « effet » mesuré un an avant la campagne : doit être proche de zéro
+@ Sensibilité
+On vérifie si la conclusion tient quand on change les hypothèses, la période ou les variables contrôlées, et l’on dit quelle confusion cachée suffirait à l’annuler.
+? Les utilisateurs de l’application dépensent plus. L’application en est-elle la cause ?
+= Pas forcément : les clients déjà fidèles l’installent davantage. Il faut une expérience ou une méthode tenant compte de ce biais.
+? Calculez l’effet par différence de différences : traité 50 → 80, témoin 40 → 55.
+= (80 − 50) − (55 − 40) = 30 − 15 = 15.
+? Quelle hypothèse vérifier avant d’utiliser cette méthode ?
+= Des tendances parallèles avant l’action, visibles sur l’historique des deux groupes.
+=== 3
+@ Couche sémantique
+Elle centralise la définition des indicateurs et les relations entre données, pour que tous les outils calculent la même chose. Elle résout un problème courant : des chiffres différents pour un même indicateur. Chaque indicateur est défini une seule fois pour que tous obtiennent le même chiffre.
+> tableur, tableau de bord et API lisent la même définition de « chiffre »
+@ Entités, dimensions, mesures
+Les entités sont les objets reliés, les dimensions les axes de découpage et les mesures les valeurs agrégées.
+> entité : commande ; dimensions : ville, mois ; mesure : somme des montants
+@ Définitions en code
+Les définitions sont des fichiers suivis dans Git, relus avant fusion, avec un historique des changements. On versionne les définitions pour suivre et relire leurs changements.
+> metrics:
+>   - name: chiffre_affaires
+>     agg: sum
+>     expr: montant
+>     filter: statut = 'payee'
+@ Tests
+Des jeux de données dont on connaît le résultat vérifient que chaque indicateur calcule juste après une modification.
+> 3 commandes de 10, 20 et 30 dont une annulée (30) → chiffre attendu 30
+@ Documentation
+Chaque indicateur est décrit en langage courant là où les utilisateurs le consultent, avec ses limites et son responsable.
+> « Chiffre d’affaires : commandes payées, hors livraison, mis à jour chaque nuit »
+@ Libre-service encadré
+Les équipes composent leurs vues à partir de définitions validées, sans réécrire les calculs.
+> choisir « chiffre » par « ville » et « mois », sans formule
+@ Droits
+Chacun accède aux données correspondant à son rôle, y compris à travers la couche sémantique.
+> responsable régional : sa région ; finance : tout le pays
+@ Changement
+Modifier une définition change des chiffres déjà communiqués : annoncez la date, la raison et l’effet, et conservez l’ancienne version pour comparaison.
+> à partir du 1er avril, les remboursements sont déduits (−1,8 % sur l’historique)
+? Deux équipes annoncent des chiffres différents pour le même mois. Quelle réponse durable ?
+= Définir l’indicateur une seule fois dans une couche partagée, relue et testée, utilisée par tous les outils.
+? Écrivez un cas de test pour « panier moyen ».
+= Deux commandes payées de 10 000 et 30 000 et une annulée de 50 000 : résultat attendu 20 000.
+? Que communiquer avant de changer la définition du client actif ?
+= La nouvelle règle, la date d’effet, l’impact sur les chiffres passés et le contact pour les questions.
+=== 4
+@ Propriétaire
+La personne propriétaire décide des accès, des définitions et des priorités d’un jeu de données et en répond devant l’organisation. Son rôle est de répondre de leur qualité et de leur usage.
+> données de ventes : direction commerciale
+@ Référent
+Il suit la qualité au quotidien, traite les anomalies signalées et tient la documentation à jour.
+> contrôle chaque matin, corrige à la source avec l’équipe concernée
+@ Dimensions
+La qualité se juge sur plusieurs plans : les valeurs sont-elles justes, complètes, cohérentes entre systèmes, à jour et sans doublon ?
+> exactitude · complétude · cohérence · fraîcheur · unicité
+@ Seuils
+Chaque dimension utile a une mesure et une limite acceptable, avec une alerte en cas de dépassement.
+> e-mails valides ≥ 98 % ; données de la veille disponibles avant 7 h
+@ Données personnelles
+On ne collecte que ce qui sert un but annoncé, on le garde le temps nécessaire et on protège les personnes concernées. Respectez la loi applicable à votre pays et à vos clients. La minimisation consiste à ne collecter que les données nécessaires.
+> finalité : livraison → adresse et téléphone, pas la date de naissance
+@ Accès
+Les droits sont limités au besoin et réexaminés régulièrement, notamment lors des changements de poste.
+> revue trimestrielle : retirer les comptes inutilisés
+@ Anonymisation / pseudonymisation
+La première empêche définitivement d’identifier quelqu’un. La seconde remplace l’identité par un code, réversible avec la clé : les données restent personnelles.
+> pseudonyme : client_8f2a (table de correspondance protégée)
+> anonyme : effectifs par tranche d’âge et par ville
+@ Registre
+Il recense les traitements de données : but, catégories, destinataires, durée et protections. Il montre que l’organisation sait ce qu’elle fait des données.
+> traitement « newsletter » : e-mails, 3 ans, service marketing
+? Proposez deux mesures de qualité pour un fichier clients, avec seuils.
+= Taux de téléphones au bon format ≥ 97 % ; taux de doublons sur l’e-mail ≤ 0,5 %.
+? Remplacer le nom par un identifiant suffit-il à anonymiser ?
+= Non : la correspondance et le recoupement d’autres champs permettent de retrouver la personne ; c’est de la pseudonymisation.
+? Qui contacter quand un chiffre semble faux : propriétaire ou référent ?
+= Le référent pour diagnostiquer et corriger ; le propriétaire arbitre si une règle ou une priorité doit changer.
+=== 5
+@ Impact et effort
+On place chaque demande selon sa valeur et son coût : traiter d’abord ce qui rapporte beaucoup pour peu d’effort, écarter l’inverse.
+> fort impact, faible effort : maintenant
+> faible impact, fort effort : refuser
+@ Capacité
+Une équipe occupée à cent pour cent par les nouveautés accumule les problèmes. Réservez une part du temps à la maintenance et aux urgences.
+> 60 % projets, 20 % support, 20 % dette et documentation
+@ Relecture
+Un pair vérifie la requête, les définitions et les conclusions avant diffusion : les erreurs sont corrigées tôt et les pratiques se partagent. La relecture entre pairs sert à fiabiliser et transmettre les méthodes.
+> liste : source, filtres, totaux contrôlés, limites écrites
+@ Montée en compétences
+Chaque membre a des objectifs précis, des occasions de pratiquer et des retours réguliers.
+> objectif du trimestre : conduire seul un test A/B, avec un parrain
+@ Parties prenantes
+Cartographiez qui attend quoi, avec quel pouvoir de décision, et fixez le rythme des échanges.
+> direction : point mensuel ; ventes : point hebdomadaire
+@ Impact
+Mesurez le travail de l’équipe aux décisions qu’il a changées et aux gains obtenus, pas au nombre de rapports produits. L’impact d’une équipe se mesure aux décisions et résultats influencés.
+> décision : arrêt d’une campagne déficitaire, 12 M Ar économisés
+@ Récit
+Reliez chaque analyse à un objectif de l’entreprise pour que sa portée soit comprise.
+> « Pour atteindre la croissance visée, le levier principal est la fréquence d’achat. »
+? Une demande urgente demande deux semaines pour un rapport rarement lu. Comment répondre ?
+= Demander la décision visée, proposer une version simple ou refuser en montrant les priorités qu’elle retarderait.
+? Citez trois points d’une relecture d’analyse.
+= La source et la période, la définition des indicateurs, la concordance des totaux et la prudence des conclusions.
+? Comment prouver la valeur de l’équipe après un trimestre ?
+= Tenir la liste des décisions appuyées et des gains ou coûts évités, confirmés par les demandeurs.
+=== 6
+@ Usages
+Le diagnostic recense qui consulte quelles données, à quelle fréquence et pour décider quoi. Les rapports jamais ouverts apparaissent.
+> 40 rapports, 8 consultés chaque semaine
+@ Maturité
+On évalue la fiabilité des données, les outils, les compétences et l’habitude de décider avec des chiffres, pour partir de la situation réelle.
+> données : moyennes ; compétences : faibles hors de l’équipe
+@ Jalons
+Chaque trimestre livre un résultat vérifiable et utile, plutôt qu’un grand chantier visible seulement à la fin. La feuille de route se découpe en étapes livrables et mesurables.
+> T1 : fiches des dix indicateurs ; T2 : tableau de bord commercial fiable
+@ Budget
+Il additionne les outils, le temps des personnes et la formation, sur plusieurs années.
+> licences + 1 recrutement + 6 jours de formation par personne
+@ Risques
+Chaque risque est décrit par sa probabilité, son effet et la parade prévue, confiée à une personne responsable de la suivre.
+> départ du seul expert — probable : moyen — parade : binôme et documentation
+@ Champions
+Des personnes motivées dans les équipes métier relaient les bonnes pratiques et font remonter les besoins. Au-delà des outils, il faut prévoir l’adoption par les équipes.
+> un référent par service, réunis chaque mois
+@ Mesure
+On suit l’usage réel et les décisions influencées pour ajuster la feuille de route.
+> utilisateurs actifs hebdomadaires ; décisions documentées par trimestre
+? Rédigez le jalon du premier trimestre d’une démarche analytique.
+= « Dix indicateurs définis, validés et calculés depuis une source unique, consultés chaque semaine par la direction. »
+? Citez un risque d’adoption et sa parade.
+= Les équipes gardent leurs tableurs ; les impliquer dans la conception, nommer des relais et retirer progressivement les doublons.
+? Quel indicateur montre mieux l’adoption : rapports publiés ou utilisateurs actifs ?
+= Les utilisateurs actifs, et surtout les décisions appuyées : publier ne prouve pas l’usage.

@@ -1,0 +1,192 @@
+=== 1
+@ Prompt
+Améliorer les consignes est la première option : rapide, peu coûteux et réversible. Il règle le comportement, le ton et le format.
+> consigne précise + exemples + format imposé
+@ RAG
+La recherche de documents apporte au modèle des connaissances récentes ou privées, citables et faciles à mettre à jour. Pour des connaissances qui changent, on choisit le RAG : quand les faits changent chaque jour, la recherche documentaire (RAG) vient d’abord.
+> règlement interne modifié → réindexation, sans réentraînement
+@ Ajustement fin
+Réentraîner un modèle sur des exemples convient à un style ou une tâche stable et répétée, quand les consignes ne suffisent plus. Il n’ajoute pas fiablement des faits à jour.
+> classer des millions de messages selon des catégories internes stables
+@ Combinaison
+Les solutions réelles associent souvent des consignes soignées, une recherche de documents et, si la mesure le justifie, un modèle ajusté.
+> prompt (format) + RAG (faits) + petit modèle ajusté (tri)
+@ Propriétaires / ouverts
+Les modèles propriétaires s’utilisent immédiatement par une API ; les modèles à poids ouverts peuvent être hébergés et adaptés, au prix de l’exploitation. Lisez les licences.
+> API : démarrage rapide ; ouvert : données gardées chez soi
+@ Taille
+Un grand modèle réussit mieux les tâches difficiles mais répond plus lentement et coûte plus. Choisissez le plus petit qui atteint le seuil mesuré.
+> petit : 93 % à 1 Ar ; grand : 94 % à 12 Ar → le petit suffit
+@ Hébergement
+Le choix entre une API, un cloud privé et une machine locale dépend de la confidentialité, du volume, du délai et des compétences.
+> données sensibles et gros volume → étudier l’hébergement privé
+@ Critères chiffrés
+Fixez les seuils de qualité, de délai et de coût avant de comparer, pour éviter de choisir à l’impression.
+> qualité ≥ 90 %, p95 < 4 s, ≤ 20 Ar par demande
+@ Dépendance
+Les modèles changent et sont retirés. Isolez leur appel dans votre code et gardez un jeu d’évaluation pour migrer sereinement.
+> interface interne generer() → fournisseur remplaçable
+? Les réponses ignorent les nouveaux tarifs. Quelle option choisir ?
+= La recherche de documents : on met à jour la source sans réentraîner de modèle.
+? Quand envisager un ajustement fin ?
+= Pour une tâche stable à grand volume, avec des exemples de qualité, après avoir épuisé les consignes et mesuré le gain.
+? Comment rester capable de changer de modèle ?
+= Centraliser les appels, éviter les fonctions propres à un seul fournisseur quand c’est possible et rejouer l’évaluation.
+=== 2
+@ Exemples
+Les exemples d’entraînement doivent ressembler aux demandes réelles et montrer le même standard de réponse, y compris les refus.
+> {"messages": [{"role":"user","content":"…"},{"role":"assistant","content":"…"}]}
+@ Séparation
+On réserve des données pour régler les choix et d’autres, jamais vues, pour le jugement final. Les doublons entre ces ensembles faussent la mesure.
+> 80 % entraînement, 10 % validation, 10 % test
+@ Qualité
+Quelques centaines d’exemples relus valent mieux que des milliers contradictoires. Le modèle reproduit les erreurs qu’on lui montre.
+> double relecture et règles d’annotation écrites
+@ Supervisé
+Le modèle apprend à produire la réponse attendue pour chaque entrée fournie. La qualité des paires fournies fixe celle du modèle.
+> entrée : message client → sortie : catégorie
+@ LoRA / QLoRA
+Seules de petites matrices ajoutées au modèle sont entraînées, ce qui réduit fortement la mémoire nécessaire. QLoRA travaille en plus sur un modèle compressé en 4 bits. L’intérêt de LoRA est d’entraîner avec moins de ressources.
+> modèle figé + adaptateur de quelques mégaoctets
+@ Distillation
+Un petit modèle est entraîné à partir des réponses d’un grand pour approcher sa qualité à moindre coût. Vérifiez que les conditions d’utilisation le permettent.
+> grand modèle → exemples → petit modèle
+@ Préférences
+Au lieu d’une réponse unique, on indique laquelle de deux réponses est meilleure, et le modèle apprend à favoriser ce type.
+> question, réponse préférée, réponse rejetée (DPO)
+@ Surapprentissage
+Si l’erreur sur l’entraînement baisse alors que celle de validation remonte, le modèle mémorise : on arrête.
+> validation : 0,42 → 0,38 → 0,45 → arrêter au meilleur point
+@ Comparaison
+Le modèle ajusté doit battre la meilleure solution sans entraînement, sur le même jeu de test, coût compris.
+> référence : grand modèle + prompt soigné = 89 % ; ajusté = 92 %
+@ Droits et confidentialité
+Vérifiez le droit d’utiliser les données et retirez les informations personnelles : un modèle peut les restituer.
+> anonymisation avant entraînement et registre des sources
+? Les scores de test sont excellents mais l’usage réel décevant. Cause possible ?
+= Des exemples de test proches ou identiques à l’entraînement, ou différents des demandes réelles.
+? Pourquoi utiliser LoRA sur une seule carte graphique ?
+= On n’entraîne qu’une petite partie des paramètres, ce qui demande beaucoup moins de mémoire.
+? Que comparer avant d’adopter un modèle ajusté ?
+= La qualité sur le test, le coût par demande, le délai et le travail de maintenance face à la meilleure solution sans ajustement.
+=== 3
+@ Jeu versionné
+Le jeu d’évaluation est conservé dans Git avec ses attentes et s’enrichit de chaque incident corrigé. Que faire d’un échec signalé en production ? Le corriger puis l’ajouter au jeu de référence.
+> evals/v12/cas.jsonl — ajout : « remboursement en double »
+@ Barrière de livraison
+La livraison est bloquée automatiquement si un seuil de qualité ou de sécurité n’est pas atteint. Un jeu de non-régression sert à détecter qu’un changement dégrade des cas déjà réussis.
+> qualité ≥ 90 % ET 100 % des cas de sécurité, sinon échec du pipeline
+@ En ligne
+Un test compare deux versions sur du trafic réel avec des indicateurs d’usage et des garde-fous.
+> 10 % des demandes sur la nouvelle version ; suivre la résolution et les réclamations
+@ Qualité, sécurité, latence, coût
+Un gain sur une mesure peut dégrader les autres : on les présente ensemble pour décider.
+> +2 points de qualité mais coût doublé → arbitrer
+@ Variabilité
+On répète les cas et on indique l’incertitude, pour ne pas prendre un hasard pour un progrès.
+> 91 % ± 3 sur 5 répétitions
+@ Juges
+Un modèle juge peut dériver quand il change de version. On compare régulièrement ses notes à des notes humaines.
+> accord juge/humains : 92 % ce mois, contre 85 % exigés
+@ Traçabilité
+Chaque résultat indique les versions du modèle, du prompt, des outils, des données et du jeu de test.
+> {run: 48, modele: "…", prompt: "v9", jeu: "v12"}
+? Quel seuil bloquant proposer pour un assistant de support ?
+= Par exemple : au moins 90 % de réponses correctes et aucune fuite de données sur les cas hostiles.
+? Un nouveau cas échoue en production. Que faire après la correction ?
+= L’ajouter au jeu versionné pour qu’il soit vérifié à chaque livraison.
+? Deux exécutions donnent 88 % et 92 %. Conclure à un progrès ?
+= Non sans répétitions : l’écart peut venir de la variabilité ; mesurer plusieurs fois et comparer les intervalles.
+=== 4
+@ Diffusion
+Afficher la réponse au fil de sa génération réduit le délai ressenti, même si la durée totale ne change pas.
+> premier mot en 0,5 s au lieu d’attendre 6 s
+@ Parallélisme
+Les appels qui ne dépendent pas les uns des autres sont lancés ensemble. La durée totale se rapproche alors de celle de l’appel le plus long.
+> resume, classe = await asyncio.gather(resumer(t), classer(t))
+@ Cache
+On réutilise le contexte stable mis en cache et les réponses déjà calculées pour des demandes identiques, en tenant compte des droits. Le cache de prompts permet de réduire coût et latence d’un contexte répété.
+> clé = empreinte(modele, prompt, entrée, droits)
+@ Routage
+Les demandes simples vont à un modèle économique, les difficiles à un modèle puissant, selon une règle évaluée. Le routage permet de réserver les modèles coûteux aux cas difficiles.
+> longueur courte et catégorie connue → petit modèle ; sinon grand
+@ Contexte
+On ne transmet que ce qui est utile : historique résumé, moins de passages, consignes concises.
+> 20 messages → résumé de 200 tokens + 4 derniers messages
+@ Lots
+Les travaux qui peuvent attendre partent en traitement groupé, moins cher. Réservez-les aux résultats qui ne sont pas attendus immédiatement.
+> enrichissement du catalogue la nuit
+@ Repli
+En cas de panne, un autre modèle ou une réponse de secours claire prend le relais. Un mode de repli permet de rester utile quand un service échoue.
+> si échec après 2 essais → modèle secondaire → sinon « Réessayez plus tard »
+@ Limites de débit
+Une file régule les appels pour rester sous les quotas et donne la priorité aux demandes interactives.
+> file prioritaire « utilisateurs », file « traitements »
+@ Observabilité
+Chaque demande laisse une trace : étapes, délais, tokens, outils et erreurs. Elle permet de trouver quelle étape ralentit ou coûte le plus.
+> trace : recherche 0,2 s · modèle 2,1 s · 1 900 tokens
+@ Versions
+On fixe la version précise du modèle et on ne migre qu’après avoir rejoué l’évaluation.
+> model = "nom-version-datee", jamais un alias mouvant en production
+? Le délai ressenti est trop long. Deux actions sans changer de modèle ?
+= Diffuser la réponse et exécuter en parallèle les appels indépendants ; réduire aussi le contexte.
+? Que prévoir quand le fournisseur est indisponible ?
+= Des reprises limitées, un modèle de repli évalué et un message clair, avec une file pour les tâches différables.
+? Calculez l’économie si 70 % de 10 000 demandes à 12 Ar passent sur un modèle à 1 Ar.
+= 7 000 × (12 − 1) = 77 000 Ar.
+=== 5
+@ Erreur, biais, fuite, abus
+Pour chaque usage, on évalue ce qui arrive si la réponse est fausse, injuste, révèle des données ou est détournée, et qui en souffre.
+> tri de candidatures : risque de biais élevé
+@ Tests adverses
+Une équipe essaie volontairement de tromper le système, régulièrement et après chaque changement important. Le but d’un test adverse est de trouver les failles avant les autres.
+> injections, demandes interdites, données piégées
+@ Garde-fous
+Des contrôles encadrent ce qui entre, ce qui sort et ce que les outils peuvent faire.
+> filtre d’entrée · validation de sortie · droits et confirmations
+@ Supervision humaine
+Les décisions qui touchent les droits, l’argent ou la santé sont prises par une personne capable de contester la proposition.
+> l’IA propose un classement ; le recruteur décide et justifie
+@ Registre des usages
+Il liste chaque usage de l’IA, son but, les données, le niveau de risque et la personne responsable. Il consigne les risques, contrôles et responsables.
+> « assistant RH » — risque moyen — responsable : Voahangy
+@ Réglementation
+Les règles évoluent, comme le règlement européen sur l’IA qui classe les usages selon leur risque. Identifiez les textes applicables avec les juristes.
+> veille trimestrielle et mise à jour du registre
+@ Incident
+Une procédure dit comment suspendre le système, informer les personnes concernées, corriger et tirer les leçons.
+> bouton d’arrêt → repli manuel → analyse → reprise après tests
+? Classez par risque : suggestion de titres, tri de demandes de crédit.
+= Le tri de crédit est à haut risque car il touche les droits des personnes ; les titres présentent un risque faible.
+? Que consigner dans le registre pour un nouvel assistant ?
+= Son but, ses données, ses utilisateurs, ses risques, les contrôles et la personne responsable.
+? Une réponse a exposé des données. Premières actions ?
+= Suspendre la fonction, préserver les traces, informer les responsables et les personnes concernées selon les règles, puis corriger.
+=== 6
+@ Objectifs
+Le dossier fixe la qualité attendue, le délai et le coût maximal, avec leur méthode de mesure.
+> ≥ 92 % ; p95 < 5 s ; ≤ 25 Ar par demande
+@ Architecture
+Il décrit les modèles, les sources de données, les outils et les contrôles, avec les raisons des choix.
+> routage entre deux modèles, recherche hybride, outils en lecture
+@ Évaluation
+Le protocole précise le jeu, les mesures, les répétitions et les seuils. Il permet à une autre équipe de reproduire les résultats.
+> 300 cas, 3 répétitions, juge étalonné et échantillon humain
+@ Déploiement
+La mise en service se fait par paliers avec des conditions d’arrêt chiffrées. Le retour à la version précédente reste possible à chaque palier. Un déploiement progressif vise à limiter l’impact d’un défaut. Un critère d’arrêt est le seuil qui déclenche un retour arrière.
+> 5 % → 25 % → 100 % ; arrêt si réclamations +20 %
+@ Exploitation
+On désigne qui surveille, qui est alerté et comment on met à jour le système. Les procédures sont écrites et testées avant l’ouverture.
+> alerte sur coût et erreurs ; revue hebdomadaire des signalements
+@ Risques
+Chaque risque a sa protection et un plan de repli. La liste est revue à chaque changement important du système.
+> panne du fournisseur → modèle de secours et traitement manuel
+@ Soutenance
+Chaque décision est défendue par une mesure obtenue, et les limites sont dites clairement.
+> « Le grand modèle gagne 1 point pour un coût 12 fois supérieur : écarté. »
+? Rédigez un critère d’arrêt pour un déploiement progressif.
+= Par exemple : revenir à l’ancienne version si le taux de réponses signalées dépasse 3 % sur une journée.
+? Quels objectifs chiffrés inscrire au dossier ?
+= La qualité sur le jeu de référence, le temps de réponse au 95e centile et le coût par demande.
+? Pourquoi un plan de repli est-il indispensable ?
+= Le fournisseur peut tomber ou le modèle changer ; l’activité doit continuer avec une solution prévue.

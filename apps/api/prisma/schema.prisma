@@ -1,0 +1,405 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  STUDENT
+  INSTRUCTOR
+  ADMIN
+}
+
+enum Level {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+  EXPERT
+}
+
+enum EntrySource {
+  TIMER
+  MANUAL
+}
+
+enum StatementStatus {
+  SUBMITTED
+  PAID
+  RECEIVED
+  REJECTED
+}
+
+enum PaymentMethod {
+  MOBILE_MONEY
+  BANK_TRANSFER
+  CASH
+  CHECK
+}
+
+enum NotificationType {
+  SESSION_STARTED
+  CALL_WAITING
+}
+
+enum LessonType {
+  VIDEO
+  READING
+  QUIZ
+}
+
+model User {
+  id                Int                @id @default(autoincrement())
+  email             String             @unique
+  passwordHash      String             @map("password_hash")
+  name              String
+  headline          String             @default("")
+  role              Role               @default(STUDENT)
+  folders           Folder[]
+  folderInvitations FolderInvitation[]
+  courses           Course[]
+  enrollments       Enrollment[]
+  reviews           Review[]
+  createdAt         DateTime           @default(now()) @map("created_at")
+
+  /// Taux horaire du formateur, en ariary.
+  hourlyRateAr   Int?               @map("hourly_rate_ar")
+  timeEntries    TimeEntry[]
+  statements     PaymentStatement[] @relation("StatementInstructor")
+  decidedByAdmin PaymentStatement[] @relation("StatementAdmin")
+  notifications  Notification[]     @relation("NotificationRecipient")
+  causedAlerts   Notification[]     @relation("NotificationActor")
+
+  @@map("users")
+}
+
+model Category {
+  id      Int      @id @default(autoincrement())
+  slug    String   @unique
+  name    String   @unique
+  courses Course[]
+
+  @@map("categories")
+}
+
+model Course {
+  id                 Int            @id @default(autoincrement())
+  slug               String         @unique
+  title              String
+  subtitle           String
+  description        String
+  level              Level          @default(BEGINNER)
+  language           String         @default("Français")
+  outcomes           String[]
+  skills             String[]
+  published          Boolean        @default(false)
+  /// Suspendue : retirée du catalogue et contenu fermé aux apprenants.
+  suspendedAt        DateTime?      @map("suspended_at")
+  suspendedById      Int?           @map("suspended_by_id")
+  /// Dans la corbeille ; les inscriptions et certificats sont conservés.
+  deletedAt          DateTime?      @map("deleted_at")
+  deletedById        Int?           @map("deleted_by_id")
+  /// Ancien tarif global, conservé pour mémoire : le tarif est désormais par module.
+  priceAr            Int            @default(0) @map("price_ar")
+  /// Les listes affichent le prix de l'heure seulement si le créateur le demande.
+  showPriceInLists   Boolean        @default(false) @map("show_price_in_lists")
+  folders            FolderCourse[]
+  sessionCount       Int            @default(0) @map("session_count")
+  /// Le créateur choisit de délivrer un certificat à la fin de la formation.
+  certificateEnabled Boolean        @default(true) @map("certificate_enabled")
+  prerequisites      String         @default("")
+  deliverable        String         @default("")
+  /// Titre, sous-titre, compétences et catégorie sans accents : recherche du catalogue.
+  searchText         String         @map("search_text")
+  /// Compteurs recalculés par l'API, pour trier le catalogue sans agrégats.
+  ratingAvg          Float          @default(0) @map("rating_avg")
+  ratingCount        Int            @default(0) @map("rating_count")
+  enrollmentCount    Int            @default(0) @map("enrollment_count")
+
+  instructor   User         @relation(fields: [instructorId], references: [id])
+  instructorId Int          @map("instructor_id")
+  category     Category     @relation(fields: [categoryId], references: [id])
+  categoryId   Int          @map("category_id")
+  modules      Module[]
+  enrollments  Enrollment[]
+  reviews      Review[]
+  timeEntries  TimeEntry[]
+  createdAt    DateTime     @default(now()) @map("created_at")
+  updatedAt    DateTime     @updatedAt @map("updated_at")
+
+  @@index([published, enrollmentCount])
+  @@index([categoryId])
+  @@index([instructorId])
+  @@map("courses")
+}
+
+model Module {
+  id           Int           @id @default(autoincrement())
+  course       Course        @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  courseId     Int           @map("course_id")
+  title        String
+  description  String        @default("")
+  position     Int
+  /// Tarif d'une heure par participant. Null : le tarif horaire du formateur.
+  hourlyRateAr Int?          @map("hourly_rate_ar")
+  lessons      Lesson[]
+  times        ChapterTime[]
+
+  @@index([courseId, position])
+  @@map("modules")
+}
+
+model Lesson {
+  id              Int              @id @default(autoincrement())
+  module          Module           @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  moduleId        Int              @map("module_id")
+  title           String
+  type            LessonType
+  position        Int
+  durationMinutes Int              @default(5) @map("duration_minutes")
+  /// Texte au format Markdown.
+  content         String           @default("")
+  videoUrl        String?          @map("video_url")
+  questions       Question[]
+  progress        LessonProgress[]
+  attempts        QuizAttempt[]
+
+  @@index([moduleId, position])
+  @@map("lessons")
+}
+
+model Question {
+  id          Int      @id @default(autoincrement())
+  lesson      Lesson   @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  lessonId    Int      @map("lesson_id")
+  prompt      String
+  explanation String   @default("")
+  position    Int
+  choices     Choice[]
+
+  @@index([lessonId, position])
+  @@map("questions")
+}
+
+model Choice {
+  id         Int      @id @default(autoincrement())
+  question   Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  questionId Int      @map("question_id")
+  label      String
+  isCorrect  Boolean  @default(false) @map("is_correct")
+  position   Int
+
+  @@index([questionId, position])
+  @@map("choices")
+}
+
+model Enrollment {
+  id              Int              @id @default(autoincrement())
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId          Int              @map("user_id")
+  course          Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  courseId        Int              @map("course_id")
+  completedAt     DateTime?        @map("completed_at")
+  certificateCode String?          @unique @map("certificate_code")
+  progress        LessonProgress[]
+  attempts        QuizAttempt[]
+  studySessions   StudySession[]
+  chapterTimes    ChapterTime[]
+  notifications   Notification[]
+  createdAt       DateTime         @default(now()) @map("created_at")
+
+  @@unique([userId, courseId])
+  @@index([courseId])
+  @@map("enrollments")
+}
+
+model LessonProgress {
+  enrollment   Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  enrollmentId Int        @map("enrollment_id")
+  lesson       Lesson     @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  lessonId     Int        @map("lesson_id")
+  completedAt  DateTime   @default(now()) @map("completed_at")
+
+  @@id([enrollmentId, lessonId])
+  @@index([lessonId])
+  @@map("lesson_progress")
+}
+
+model QuizAttempt {
+  id           Int        @id @default(autoincrement())
+  enrollment   Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  enrollmentId Int        @map("enrollment_id")
+  lesson       Lesson     @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  lessonId     Int        @map("lesson_id")
+  score        Int
+  passed       Boolean
+  createdAt    DateTime   @default(now()) @map("created_at")
+
+  @@index([enrollmentId, lessonId])
+  @@map("quiz_attempts")
+}
+
+model Review {
+  id        Int      @id @default(autoincrement())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    Int      @map("user_id")
+  course    Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  courseId  Int      @map("course_id")
+  rating    Int
+  comment   String   @default("")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([userId, courseId])
+  @@index([courseId, updatedAt])
+  @@map("reviews")
+}
+
+/// Une session de travail d'un formateur (chronomètre ou saisie manuelle).
+model TimeEntry {
+  id           Int               @id @default(autoincrement())
+  instructor   User              @relation(fields: [instructorId], references: [id], onDelete: Cascade)
+  instructorId Int               @map("instructor_id")
+  course       Course?           @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  courseId     Int?              @map("course_id")
+  note         String            @default("")
+  startedAt    DateTime          @map("started_at")
+  /// Vide tant que le chronomètre tourne.
+  endedAt      DateTime?         @map("ended_at")
+  /// Taux figé au début de la session.
+  rateAr       Int               @map("rate_ar")
+  source       EntrySource
+  /// Renseigné quand la session est sur un relevé : elle n'est alors plus modifiable.
+  statement    PaymentStatement? @relation(fields: [statementId], references: [id])
+  statementId  Int?              @map("statement_id")
+  createdAt    DateTime          @default(now()) @map("created_at")
+
+  @@index([instructorId, startedAt])
+  @@index([statementId])
+  @@map("time_entries")
+}
+
+/// Relevé d'heures envoyé par un formateur et réglé par un administrateur.
+model PaymentStatement {
+  id              Int             @id @default(autoincrement())
+  instructor      User            @relation("StatementInstructor", fields: [instructorId], references: [id])
+  instructorId    Int             @map("instructor_id")
+  status          StatementStatus @default(SUBMITTED)
+  totalSeconds    Int             @map("total_seconds")
+  totalAr         Int             @map("total_ar")
+  /// Copie des sessions au moment de l'envoi : elle ne change plus.
+  lines           Json
+  decidedBy       User?           @relation("StatementAdmin", fields: [decidedById], references: [id])
+  decidedById     Int?            @map("decided_by_id")
+  decidedAt       DateTime?       @map("decided_at")
+  method          PaymentMethod?
+  reference       String          @default("")
+  rejectionReason String          @default("") @map("rejection_reason")
+  receivedAt      DateTime?       @map("received_at")
+  entries         TimeEntry[]
+  submittedAt     DateTime        @default(now()) @map("submitted_at")
+
+  @@index([instructorId, submittedAt])
+  @@index([status])
+  @@map("payment_statements")
+}
+
+/// Séance d'étude d'un apprenant, chronométrée par le serveur.
+model StudySession {
+  id           Int        @id @default(autoincrement())
+  enrollment   Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  enrollmentId Int        @map("enrollment_id")
+  startedAt    DateTime   @map("started_at")
+  /// Dernier signal reçu du lecteur de leçons.
+  lastSeenAt   DateTime   @map("last_seen_at")
+  endedAt      DateTime?  @map("ended_at")
+  /// Chapitre affiché au dernier signal.
+  moduleId     Int?       @map("module_id")
+  /// Arrêt demandé par le bouton de pause.
+  paused       Boolean    @default(false)
+
+  @@index([enrollmentId, startedAt])
+  @@map("study_sessions")
+}
+
+/// Temps passé par un inscrit sur un chapitre.
+model ChapterTime {
+  enrollment   Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  enrollmentId Int        @map("enrollment_id")
+  module       Module     @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  moduleId     Int        @map("module_id")
+  seconds      Int        @default(0)
+
+  @@id([enrollmentId, moduleId])
+  @@index([moduleId])
+  @@map("chapter_times")
+}
+
+model Notification {
+  id           Int              @id @default(autoincrement())
+  /// Destinataire.
+  user         User             @relation("NotificationRecipient", fields: [userId], references: [id], onDelete: Cascade)
+  userId       Int              @map("user_id")
+  /// Personne à l'origine de l'évènement.
+  actor        User             @relation("NotificationActor", fields: [actorId], references: [id], onDelete: Cascade)
+  actorId      Int              @map("actor_id")
+  enrollment   Enrollment       @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  enrollmentId Int              @map("enrollment_id")
+  type         NotificationType
+  readAt       DateTime?        @map("read_at")
+  createdAt    DateTime         @default(now()) @map("created_at")
+
+  @@index([userId, createdAt])
+  @@map("notifications")
+}
+
+/// Dossier de formations favorites, partageable par invitation.
+model Folder {
+  id          Int                @id @default(autoincrement())
+  name        String
+  owner       User               @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  ownerId     Int                @map("owner_id")
+  courses     FolderCourse[]
+  invitations FolderInvitation[]
+  createdAt   DateTime           @default(now()) @map("created_at")
+  updatedAt   DateTime           @updatedAt @map("updated_at")
+
+  @@unique([ownerId, name])
+  @@map("folders")
+}
+
+model FolderCourse {
+  folder   Folder   @relation(fields: [folderId], references: [id], onDelete: Cascade)
+  folderId Int      @map("folder_id")
+  course   Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  courseId Int      @map("course_id")
+  addedAt  DateTime @default(now()) @map("added_at")
+
+  @@id([folderId, courseId])
+  @@index([courseId])
+  @@map("folder_courses")
+}
+
+/// Invitation à consulter un dossier ; elle ne vaut que pour l'adresse invitée.
+model FolderInvitation {
+  id         Int       @id @default(autoincrement())
+  folder     Folder    @relation(fields: [folderId], references: [id], onDelete: Cascade)
+  folderId   Int       @map("folder_id")
+  email      String
+  /// Empreinte du jeton contenu dans le lien : le jeton lui-même n'est pas conservé.
+  tokenHash  String    @unique @map("token_hash")
+  expiresAt  DateTime  @map("expires_at")
+  acceptedAt DateTime? @map("accepted_at")
+  /// Compte qui a accepté.
+  user       User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId     Int?      @map("user_id")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  @@unique([folderId, email])
+  @@index([userId])
+  @@map("folder_invitations")
+}

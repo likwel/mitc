@@ -1,0 +1,303 @@
+=== 1
+@ Types
+Python manipule des textes, des nombres entiers ou décimaux et des booléens, ainsi que des collections. La liste est ordonnée et modifiable, le tuple figé, le dictionnaire associe des clés à des valeurs et l’ensemble élimine les doublons.
+> prix = [3000, 12000]            # list
+> produit = {"nom": "Riz", "prix": 3000}
+> villes = {"Tana", "Tana"}       # set → {"Tana"}
+@ Compréhension
+Cette écriture construit une liste en une ligne à partir d’une autre, avec un filtre facultatif. Elle reste à réserver aux cas simples et lisibles.
+> doubles = [x * 2 for x in valeurs if x > 0]
+> par_nom = {p["nom"]: p["prix"] for p in produits}
+@ Fonctions
+Une fonction reçoit des paramètres, dont certains ont une valeur par défaut, et renvoie un résultat avec return. Elle évite de copier le même calcul.
+> def ttc(ht, taux=0.2):
+>     return ht * (1 + taux)
+> ttc(100)      # 120.0
+@ Environnement virtuel
+Chaque projet a ses bibliothèques, isolées des autres. La liste des versions permet de recréer le même environnement ailleurs.
+> python -m venv .venv
+> source .venv/bin/activate
+> pip install pandas && pip freeze > requirements.txt
+@ read_csv / read_excel / read_sql
+Ces fonctions chargent des données dans un DataFrame, un tableau avec des colonnes nommées. On précise le séparateur, l’encodage et les colonnes de dates.
+> df = pd.read_csv("ventes.csv", sep=";", parse_dates=["date"])
+> df = pd.read_sql("SELECT * FROM ventes", connexion)
+@ head, info, describe
+Avant toute analyse, regardez les premières lignes, les types et les valeurs manquantes, puis les statistiques de base.
+> df.head()
+> df.info()
+> df.describe()
+@ loc / iloc
+La première sélection se fait par les noms de lignes et de colonnes, la seconde par leurs positions numériques.
+> df.loc[df.ville == "Tana", ["date", "montant"]]
+> df.iloc[0:5, 0:2]
+@ Filtre booléen
+Une condition produit une série de vrais et faux qui sélectionne les lignes. Entourez chaque condition de parenthèses et utilisez & ou |.
+> df[(df.montant > 0) & (df.ville == "Toliara")]
+@ groupby / agg
+On regroupe les lignes selon une ou plusieurs colonnes, puis on calcule des indicateurs par groupe.
+> df.groupby("ville").agg(total=("montant", "sum"), ventes=("montant", "count"))
+@ merge / concat
+La fusion rapproche deux tableaux par une clé ; la concaténation les met bout à bout. Contrôlez le nombre de lignes après chaque fusion.
+> df = ventes.merge(clients, on="client_id", how="left", validate="many_to_one")
+> annee = pd.concat([janvier, fevrier], ignore_index=True)
+@ pivot_table
+Le tableau croisé résume des valeurs selon des lignes et des colonnes, comme dans un tableur.
+> df.pivot_table(index="ville", columns="mois", values="montant", aggfunc="sum")
+@ isna / fillna / dropna
+On repère les valeurs absentes, on les remplace ou on retire les lignes concernées. Le choix change les résultats : justifiez-le.
+> df.isna().sum()
+> df["remise"] = df["remise"].fillna(0)
+> df = df.dropna(subset=["montant"])
+@ to_datetime / dt
+Les dates lues comme du texte doivent être converties pour trier et regrouper. L’accesseur dt donne l’année, le mois ou le jour.
+> df["date"] = pd.to_datetime(df["date"], format="%d/%m/%Y")
+> df["mois"] = df["date"].dt.to_period("M")
+@ apply
+Cette méthode appelle une fonction Python ligne par ligne : elle est lente sur de gros volumes. Les opérations sur les colonnes entières sont bien plus rapides.
+> df["total"] = df.quantite * df.prix          # rapide
+> df["total"] = df.apply(lambda l: l.quantite * l.prix, axis=1)   # lent
+@ matplotlib / seaborn
+La première bibliothèque contrôle chaque détail d’un graphique ; la seconde produit des vues statistiques soignées en peu de code.
+> sns.barplot(data=totaux, x="total", y="ville")
+> plt.title("Chiffre d’affaires par ville")
+> plt.savefig("villes.png", bbox_inches="tight")
+@ to_excel
+Elle exporte un tableau vers un classeur pour les collègues qui travaillent dans un tableur, éventuellement sur plusieurs feuilles.
+> with pd.ExcelWriter("rapport.xlsx") as f:
+>     totaux.to_excel(f, sheet_name="Villes", index=False)
+@ Notebook propre
+Un carnet doit s’exécuter de haut en bas sur une session neuve. Rangez les imports au début, expliquez chaque étape et supprimez les essais. L’intérêt d’un script par rapport au copier-coller : il se rejoue à l’identique.
+> Noyau → Redémarrer et tout exécuter
+? Calculez le total des montants positifs par ville, du plus grand au plus petit.
+= Filtrer, regrouper puis trier.
+> df[df.montant > 0].groupby("ville")["montant"].sum().sort_values(ascending=False)
+? Après une fusion, le nombre de lignes a doublé. Que vérifier ?
+= La clé n’est pas unique dans la table jointe : chercher ses doublons ou utiliser validate pour être averti.
+? Comment prouver qu’un carnet est reproductible ?
+= Redémarrer le noyau et tout exécuter, avec la liste des bibliothèques et leurs versions.
+=== 2
+@ Hypothèse
+Formulez avant le test ce que vous changez, l’indicateur concerné et le sens attendu. On ne choisit pas l’hypothèse après avoir vu les chiffres. Le critère de décision se choisit avant le début du test.
+> « Le bouton vert augmentera le taux d’achat »
+@ Unité de randomisation
+C’est ce que l’on tire au sort entre les versions. Une même personne doit toujours voir la même version ; si les clients s’influencent, tirez au sort des magasins ou des zones.
+> tirage par compte client, pas par page vue
+@ Taille d'échantillon
+Le nombre de participants nécessaire augmente quand on veut détecter un petit effet, avec une grande certitude. Calculez-le avant de commencer. On la fixe à l’avance pour éviter d’arrêter dès qu’un résultat plaît.
+> taux 5 %, effet minimal +1 point, puissance 80 %, seuil 5 %
+> → environ 8 000 personnes par groupe
+@ Durée
+Le comportement varie selon le jour et la période du mois. Un test couvre au moins des semaines complètes, même si l’échantillon est atteint plus tôt.
+> deux semaines entières, week-ends compris
+@ Seuil alpha
+C’est le risque accepté d’annoncer un effet alors qu’il n’y en a pas. Il se fixe avant le test.
+> alpha = 0,05 : une fausse alerte sur vingt tests sans effet
+@ Puissance
+C’est la probabilité de repérer un effet réel de la taille attendue. Un test trop petit conclut souvent à tort qu’il n’y a rien.
+> puissance 80 % : un effet réel est manqué une fois sur cinq
+@ Test de proportions / t-test
+Le premier compare des taux, comme la part d’acheteurs ; le second des moyennes, comme le panier.
+> from statsmodels.stats.proportion import proportions_ztest
+> stat, p = proportions_ztest([480, 560], [10000, 10000])
+> from scipy.stats import ttest_ind
+> ttest_ind(paniers_a, paniers_b, equal_var=False)
+@ Intervalle de l'écart
+Plus parlant que la valeur p, il indique entre quelles bornes se situe probablement le gain. S’il contient zéro, l’effet n’est pas établi.
+> écart +0,8 point, intervalle à 95 % de +0,2 à +1,4
+@ Arrêt anticipé
+Regarder chaque jour et arrêter dès que le seuil est franchi multiplie les fausses victoires. Respectez la durée prévue ou utilisez une méthode séquentielle. Son risque, quand il est répété, est d’obtenir davantage de faux positifs.
+> 10 consultations avec arrêt libre → risque bien supérieur à 5 %
+@ Comparaisons multiples
+Tester vingt indicateurs fait presque toujours apparaître un résultat « significatif » par hasard. Désignez un indicateur principal ou corrigez le seuil.
+> correction de Bonferroni : 0,05 / 20 = 0,0025
+@ Déséquilibre des groupes
+Si un partage prévu à parts égales donne des effectifs nettement différents, le mécanisme est défaillant et les résultats ne sont pas fiables.
+> attendu 50/50, observé 10 000 contre 9 200 → enquêter avant d’analyser
+@ Effet de nouveauté
+Un changement attire l’attention au début puis l’effet retombe. Observez l’évolution dans le temps ou regardez les nouveaux visiteurs.
+@ Indicateurs de garde-fou
+On surveille ce qui ne doit pas se dégrader : temps de chargement, remboursements, désabonnements. Un gain obtenu à leur détriment n’en est pas un.
+> achats +3 % mais retours +12 % → ne pas déployer
+@ Significatif ou utile
+Avec beaucoup de données, un effet minuscule devient statistiquement net. Comparez le gain au coût de la mise en place.
+> +0,05 point de conversion : réel, mais trop faible pour justifier le développement
+? Rédigez l’hypothèse d’un test sur les frais de livraison offerts.
+= « Offrir la livraison au-delà de 50 000 Ar augmentera le panier moyen » avec le panier moyen comme indicateur et la marge en garde-fou.
+? Le test est significatif au bout de trois jours sur quatorze prévus. Que faire ?
+= Continuer jusqu’au terme prévu : l’arrêt anticipé gonfle les faux positifs et ignore les effets selon les jours.
+? L’intervalle de l’écart va de -0,5 à +1,5 point. Conclusion ?
+= L’effet n’est pas établi : il peut être nul ou négatif. Il faut plus de données ou renoncer.
+=== 3
+@ Tendance
+C’est la direction générale de la série sur une longue période, à la hausse, à la baisse ou stable, débarrassée des variations courtes.
+> les ventes progressent d’environ 2 % par mois
+@ Saisonnalité
+Un motif revient à intervalle régulier : chaque semaine, chaque mois ou chaque année.
+> pics de ventes le samedi et en décembre
+@ Cycle et aléa
+Les cycles s’étendent sur des durées irrégulières, souvent liées à l’économie. L’aléa regroupe ce qu’aucun motif n’explique.
+> une grève, une tempête : aléa
+@ Décomposition
+Elle sépare la série en tendance, saison et reste, ce qui fait apparaître les anomalies.
+> from statsmodels.tsa.seasonal import seasonal_decompose
+> seasonal_decompose(serie, model="additive", period=12).plot()
+@ Index temporel
+Les méthodes attendent des dates régulièrement espacées. Repérez les périodes manquantes et décidez s’il s’agit de zéros ou de données inconnues.
+> serie = serie.asfreq("D")
+> serie = serie.fillna(0)        # magasin fermé : zéro vente
+@ resample
+Cette méthode change le pas de temps d’une série, par exemple du jour au mois, en additionnant les valeurs ou en faisant leur moyenne.
+> mensuel = ventes.resample("MS").sum()
+@ rolling
+Une moyenne glissante sur une fenêtre lisse les variations et fait ressortir la tendance.
+> lisse = ventes.rolling(window=7).mean()
+@ Stationnarité
+Certains modèles supposent que la moyenne et la dispersion restent stables. On y parvient en travaillant sur les variations d’une période à l’autre.
+> variations = serie.diff().dropna()
+> saisonnier = serie.diff(12).dropna()
+@ Autocorrélation
+Elle mesure à quel point la valeur actuelle ressemble à celle d’il y a un certain nombre de périodes. Un pic au décalage douze révèle une saison annuelle.
+> from statsmodels.graphics.tsaplots import plot_acf
+> plot_acf(serie, lags=24)
+@ Naïf saisonnier
+Il prévoit qu’un mois vaudra autant que le même mois de l’année précédente. Un modèle plus complexe doit faire mieux que lui, sinon il est inutile. La prévision naïve sert à vérifier que le modèle apporte un gain.
+> prevision = serie.shift(12)
+@ Lissage exponentiel
+Les observations récentes pèsent davantage que les anciennes. La version de Holt-Winters gère la tendance et la saison.
+> from statsmodels.tsa.holtwinters import ExponentialSmoothing
+> modele = ExponentialSmoothing(serie, trend="add", seasonal="add", seasonal_periods=12).fit()
+@ ARIMA / SARIMA
+Ces modèles prédisent à partir des valeurs et des erreurs passées, après différenciation ; la version SARIMA ajoute les termes saisonniers.
+> SARIMAX(serie, order=(1,1,1), seasonal_order=(0,1,1,12)).fit()
+@ Variables externes
+Promotions, jours fériés ou météo expliquent une partie des variations. Il faut connaître leurs valeurs futures pour les utiliser en prévision.
+> SARIMAX(serie, exog=promotions, order=(1,0,0))
+@ Découpage temporel
+On apprend sur le passé et l’on évalue sur la suite, en avançant plusieurs fois le point de départ. Mélanger les dates ferait regarder le futur. Les données d’une série se découpent dans l’ordre du temps, et l’on évalue la prévision sur une période postérieure non utilisée.
+> apprendre janv.–juin, tester juillet ; apprendre janv.–juillet, tester août
+@ MAE, RMSE, MAPE
+La première est l’écart moyen, la deuxième pénalise davantage les grosses erreurs, la troisième s’exprime en pourcentage et devient instable près de zéro.
+> réel 100, prévu 90 → erreur 10 soit 10 %
+@ Intervalle de prévision
+Une prévision s’accompagne d’une fourchette, d’autant plus large qu’on regarde loin.
+> juillet : 1 200 sacs, entre 1 050 et 1 350 (95 %)
+? Quelle référence utiliser avant de construire un modèle de ventes mensuelles ?
+= Le naïf saisonnier : même mois de l’année précédente. Le modèle doit réduire son erreur.
+? Pourquoi ne pas tirer au hasard les lignes de test d’une série ?
+= Le modèle apprendrait avec des données postérieures à celles qu’il doit prévoir et paraîtrait meilleur qu’en réalité.
+? Écrivez le calcul de la MAE pour des réels et des prévisions.
+= La moyenne des écarts en valeur absolue.
+> mae = (reel - prevu).abs().mean()
+=== 4
+@ RFM
+Chaque client est décrit par la date de son dernier achat, la fréquence de ses achats et le montant dépensé, puis noté par tranches. La méthode est simple et immédiatement exploitable. La récence mesure le temps écoulé depuis le dernier achat.
+> rfm["R"] = pd.qcut(rfm.recence, 4, labels=[4, 3, 2, 1])
+> rfm["M"] = pd.qcut(rfm.montant, 4, labels=[1, 2, 3, 4])
+@ Mise à l'échelle
+Des variables d’unités différentes pèsent inégalement dans les distances. On les ramène à une échelle comparable avant de regrouper. On met les variables à l’échelle pour qu’aucune ne domine par son unité.
+> from sklearn.preprocessing import StandardScaler
+> X = StandardScaler().fit_transform(rfm[["recence", "frequence", "montant"]])
+@ K-means
+L’algorithme place un nombre choisi de centres et rattache chaque individu au plus proche, jusqu’à stabilité.
+> from sklearn.cluster import KMeans
+> groupes = KMeans(n_clusters=4, n_init=10, random_state=0).fit_predict(X)
+@ Coude et silhouette
+La courbe du coude montre où l’ajout d’un groupe n’apporte plus grand-chose ; la silhouette mesure la séparation entre groupes. Le choix final doit rester utile au métier.
+> silhouette_score(X, groupes)    # plus proche de 1 : mieux séparés
+@ Profilage
+Décrivez chaque groupe par ses moyennes et donnez-lui un nom compréhensible par les équipes commerciales.
+> rfm.groupby(groupes)[["recence", "frequence", "montant"]].mean()
+> « Fidèles dépensiers », « Anciens à réactiver »
+@ Cible
+Définissez exactement l’événement à prévoir et sa fenêtre de temps, pour construire des exemples cohérents.
+> cible : résiliation dans les 60 jours suivant le 1er du mois
+@ Variables
+N’utilisez que des informations disponibles au moment de la prédiction. Une donnée écrite après l’événement donne un modèle irréaliste.
+> autorisé : achats des 90 jours précédents
+> interdit : « motif de résiliation »
+@ Régression logistique
+Elle estime la probabilité d’un événement et donne le sens de l’effet de chaque variable, ce qui la rend facile à expliquer.
+> from sklearn.linear_model import LogisticRegression
+> modele = LogisticRegression(max_iter=1000).fit(X, y)
+> p = modele.predict_proba(X_test)[:, 1]
+@ Courbe de gain, lift
+En contactant d’abord les mieux notés, quelle part des acheteurs atteint-on ? Le lift compare ce résultat à un choix au hasard.
+> 10 % des clients les mieux notés = 35 % des acheteurs → lift 3,5
+@ Calibration
+Parmi les clients annoncés à 20 %, environ un sur cinq doit réellement passer à l’acte, sinon les calculs de rentabilité sont faux.
+> from sklearn.calibration import CalibrationDisplay
+> CalibrationDisplay.from_predictions(y_test, p, n_bins=10)
+@ Action par segment
+Une segmentation ne vaut que si chaque groupe reçoit un traitement différent, adapté à son comportement.
+> fidèles : avant-première ; dormants : bon de retour par SMS
+@ Groupe témoin
+Une partie des clients ciblés ne reçoit rien. La différence entre les deux groupes mesure l’effet réel de l’action.
+> contactés : 12 % d’achat ; témoins : 9 % → effet +3 points
+@ Suivi
+Les comportements évoluent : recalculez régulièrement les segments et surveillez les passages d’un groupe à l’autre.
+? Pourquoi standardiser avant un K-means ?
+= Sans cela, la variable aux plus grands nombres, souvent le montant, domine la distance et décide seule des groupes.
+? Un modèle de résiliation atteint 99 % grâce à la variable « date de clôture ». Que se passe-t-il ?
+= C’est une fuite : cette date n’existe qu’après la résiliation. Il faut la retirer.
+? Comment prouver qu’une campagne a fait vendre ?
+= Comparer les clients contactés à un groupe témoin tiré au sort qui n’a rien reçu.
+=== 5
+@ Décideur
+Identifiez la personne qui tranchera, la décision précise et la date. L’analyse se règle sur ce calendrier et ce niveau de détail. La première chose à cadrer est la décision à éclairer.
+> la directrice commerciale choisit les villes à relancer avant le 15 mars
+@ Critère de succès
+Fixez avant l’analyse le chiffre qui fera dire oui ou non, pour éviter de l’adapter au résultat.
+> on étend l’offre si le panier augmente d’au moins 5 %
+@ Pyramide
+Commencez par la réponse, puis les arguments, puis les données. Le décideur comprend l’essentiel même s’il est interrompu.
+> « Relançons Toamasina : elle explique 80 % de la baisse. »
+@ Impact
+Traduisez les résultats en unités parlantes pour l’entreprise plutôt qu’en indicateurs techniques.
+> « environ 18 millions d’Ar de marge par trimestre » plutôt que « lift 2,1 »
+@ Options
+Proposez plusieurs voies avec leur coût, leur bénéfice et leur risque, et dites laquelle vous recommandez.
+> A : promotion ciblée (faible coût) ; B : nouveau point de vente (fort coût)
+@ Fourchette
+Un chiffre unique donne une fausse précision. Présentez un scénario prudent, un probable et un favorable. L’incertitude se présente par une fourchette et ses hypothèses.
+> gain annuel : 40 / 65 / 90 millions d’Ar
+@ Hypothèses
+Listez ce que vous supposez vrai et indiquez comment le résultat change si une hypothèse tombe.
+> si le taux de retour passe de 3 à 6 %, le gain est réduit de moitié
+@ Décision consignée
+Notez la décision prise, la personne responsable et la date à laquelle on vérifiera les effets.
+> décision : option A — responsable : Voahangy — revue le 30 juin
+? Reformulez « le modèle a une AUC de 0,81 » pour un comité de direction.
+= « En contactant les 20 % de clients désignés, on touche environ la moitié des départs probables, soit tant de clients à retenir. »
+? Que contient une bonne recommandation en première phrase ?
+= L’action proposée et le bénéfice attendu chiffré.
+? Pourquoi fixer le critère de succès avant de voir les résultats ?
+= Pour décider objectivement et ne pas choisir après coup le critère qui arrange.
+=== 6
+@ Référence simple
+Avant tout modèle, mesurez ce qu’obtient une règle évidente. Elle donne le niveau à dépasser et sert parfois de solution suffisante. Un modèle complexe n’est retenu que s’il bat nettement la règle simple.
+> règle : relancer les clients sans achat depuis 90 jours
+@ Jeu de test
+Mettez de côté une partie des données dès le départ et ne la regardez qu’à la fin : c’est la seule estimation honnête.
+> données jusqu’à septembre pour construire ; octobre à décembre pour juger
+@ Évaluation métier
+Convertissez les erreurs et les réussites en coûts et en gains pour choisir combien de clients contacter.
+> gain = ventes retenues × marge − contacts × coût d’un SMS
+@ Notebook
+Le carnet doit reproduire tous les chiffres à partir des données brutes, avec les versions des bibliothèques.
+> chargement → nettoyage → analyse → modèle → figures
+@ Synthèse
+Une page expose la question, la réponse, le gain attendu et la décision demandée, sans jargon.
+> question · constat · recommandation · gain · prochaine étape
+@ Plan d'action
+Chaque étape a un responsable, une échéance, un coût et la mesure qui prouvera son effet.
+> pilote sur 500 clients avec 100 témoins, un mois
+@ Limites
+Précisez ce que les données ne permettent pas d’affirmer et ce qu’il faudrait pour le savoir. La conclusion doit contenir les limites et les actions proposées.
+> l’étude ne prouve pas la cause de la baisse ; un test en magasin le dirait
+? Votre modèle fait à peine mieux que la règle simple. Que recommander ?
+= Garder la règle, plus facile à expliquer et à maintenir, ou n’investir que si l’écart rapporte plus qu’il ne coûte.
+? Calculez le gain de 200 ventes à 15 000 Ar de marge obtenues avec 5 000 SMS à 100 Ar.
+= 200 × 15 000 − 5 000 × 100 = 3 000 000 − 500 000 = 2 500 000 Ar.
+? Pourquoi ne regarder le jeu de test qu’à la fin ?
+= Le consulter pendant la mise au point revient à ajuster le modèle sur lui et rend l’évaluation trop optimiste.

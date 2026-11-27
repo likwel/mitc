@@ -1,0 +1,397 @@
+=== 1
+@ Cellule, plage, feuille
+Une feuille est une grille : les colonnes portent des lettres, les lignes des numéros. Chaque case, la cellule, a donc une adresse unique. Une plage désigne un ensemble de cellules voisines, notée de la première à la dernière.
+> =B3            la valeur de la colonne B, ligne 3
+> =SOMME(B2:B20) additionne les cellules de B2 à B20
+> =Ventes!B3     la cellule B3 de la feuille Ventes
+@ Référence relative
+Quand on recopie une formule, les adresses relatives se décalent du même nombre de lignes et de colonnes. C’est ce qui permet d’écrire le calcul une seule fois puis de le tirer vers le bas.
+> D2 :  =B2*C2
+> recopiée en D3, elle devient =B3*C3
+@ Référence absolue
+Le signe dollar bloque une colonne, une ligne ou les deux. On l’utilise pour une valeur commune à tous les calculs, comme un taux. La touche F4 fait défiler les quatre formes.
+> D2 :  =B2*$F$1      F1 contient le taux de TVA
+> recopiée en D3 : =B3*$F$1
+@ Tableau structuré
+Transformer une liste en tableau lui donne un nom, des filtres et une mise en forme. Il grandit quand on ajoute des lignes, et les formules désignent les colonnes par leur titre.
+> =SOMME(Ventes[Montant])
+> =[@Quantite]*[@Prix]      calcul sur la ligne courante
+@ Formats
+Le format décide de la façon d’afficher un nombre sans changer sa valeur. Une cellule qui montre 15 % contient 0,15 ; une date est en réalité un numéro de jour.
+> valeur 0,15   → affichage 15 %
+> valeur 12000  → affichage 12 000 Ar
+@ SOMME / MOYENNE
+Ces deux fonctions résument une série de nombres : leur total ou leur moyenne. Les cellules vides et les textes sont ignorés, ce qui diffère d’un zéro saisi.
+> =SOMME(B2:B20)
+> =MOYENNE(B2:B20)
+> 10, 20 et une cellule vide → moyenne 15 ; avec un 0 → moyenne 10
+@ MIN / MAX / MEDIANE
+Le minimum et le maximum donnent les extrêmes. La médiane partage la série en deux moitiés égales : elle résiste mieux que la moyenne à quelques valeurs exceptionnelles.
+> salaires 300, 320, 350, 380, 5000
+> =MEDIANE(A1:A5)  → 350
+> =MOYENNE(A1:A5)  → 1270
+@ NB / NBVAL
+La première compte uniquement les cellules contenant un nombre ; la seconde toutes les cellules remplies, textes compris. Les comparer révèle des nombres saisis comme du texte.
+> =NB(B2:B20)
+> =NBVAL(A2:A20)
+> =NB.VIDE(C2:C20)
+@ ARRONDI
+L’arrondi modifie réellement la valeur, contrairement au format. Le deuxième argument donne le nombre de décimales ; une valeur négative arrondit aux dizaines ou aux milliers.
+> =ARRONDI(3,14159; 2)   → 3,14
+> =ARRONDI(12480; -3)    → 12000
+@ SI
+La fonction SI choisit un résultat selon qu’une condition est vraie ou fausse. On peut enchaîner plusieurs SI, mais SI.CONDITIONS reste plus lisible au-delà de deux niveaux.
+> =SI(C2>=10; "Admis"; "Ajourné")
+> =SI(C2>=14; "Bien"; SI(C2>=10; "Passable"; "Insuffisant"))
+@ ET / OU
+La fonction ET exige que toutes les conditions soient vraies ; OU se contente d’une seule. On les place à l’intérieur d’un SI.
+> =SI(ET(B2>=10; C2>=10); "Admis"; "Ajourné")
+> =SI(OU(D2="Tana"; D2="Toamasina"); "Livré"; "À organiser")
+@ NB.SI.ENS / SOMME.SI.ENS
+Ces fonctions comptent ou additionnent les lignes qui respectent plusieurs critères à la fois. Dans la somme, la plage à additionner vient en premier.
+> =NB.SI.ENS(B:B; "Tana"; C:C; ">=10000")
+> =SOMME.SI.ENS(D:D; B:B; "Tana"; A:A; ">="&F1)
+@ MOYENNE.SI.ENS
+Elle calcule la moyenne des seules lignes retenues par les critères. Si aucune ligne ne correspond, une erreur de division par zéro apparaît.
+> =MOYENNE.SI.ENS(D:D; B:B; "Tana"; C:C; "Café")
+@ SIERREUR
+Elle remplace un message d’erreur par une valeur choisie. Utilisez-la pour un cas attendu, pas pour masquer une formule fausse.
+> =SIERREUR(A1/B1; 0)
+> =SIERREUR(RECHERCHEV(A2; Tarifs; 2; FAUX); "Inconnu")
+@ RECHERCHEX
+Elle cherche une valeur dans une colonne et renvoie celle située en face dans une autre, à gauche comme à droite. La correspondance est exacte par défaut et l’on peut prévoir le cas introuvable. En une phrase, RECHERCHEX retrouve une valeur correspondante dans un autre tableau.
+> =RECHERCHEX(A2; Produits[Code]; Produits[Prix]; "Inconnu")
+@ RECHERCHEV
+Plus ancienne, elle cherche dans la première colonne d’une plage et renvoie la colonne dont on donne le rang. Sans l’argument FAUX, elle peut renvoyer un résultat approché et trompeur.
+> =RECHERCHEV(A2; $F$2:$H$100; 3; FAUX)
+@ INDEX + EQUIV
+EQUIV trouve la position d’une valeur, INDEX renvoie ce qui se trouve à cette position. Le duo cherche dans n’importe quelle colonne et supporte l’insertion de colonnes.
+> =INDEX(C2:C100; EQUIV(F1; A2:A100; 0))
+@ GAUCHE / DROITE / STXT
+Elles prélèvent des caractères au début, à la fin ou à partir d’une position donnée. Elles servent à décomposer un code qui réunit plusieurs informations.
+> A2 = "MG-101-2026"
+> =GAUCHE(A2; 2)      → MG
+> =STXT(A2; 4; 3)     → 101
+> =DROITE(A2; 4)      → 2026
+@ SUPPRESPACE / MAJUSCULE / NOMPROPRE
+Des espaces invisibles ou des casses différentes empêchent deux textes identiques de se correspondre. Ces fonctions uniformisent la saisie avant les recherches et les regroupements.
+> =NOMPROPRE(SUPPRESPACE("  rAKOTO   jean "))   → Rakoto Jean
+> =MAJUSCULE("tana")   → TANA
+@ CONCAT et &
+L’opérateur & et la fonction CONCAT collent des textes et des valeurs. Ajoutez les espaces entre guillemets et mettez les dates en forme avec TEXTE.
+> =B2 & " " & C2
+> ="Au " & TEXTE(D2; "jj/mm/aaaa")
+@ AUJOURDHUI / ANNEE / MOIS
+La date du jour se recalcule à chaque ouverture. On extrait d’une date son année ou son mois pour regrouper les données, et la différence entre deux dates donne un nombre de jours.
+> =AUJOURDHUI()-A2     âge d’une facture en jours
+> =ANNEE(A2)    =MOIS(A2)
+@ Tri et filtre
+Le tri réordonne les lignes, le filtre n’affiche que celles voulues. Sélectionnez tout le tableau : trier une seule colonne mélange les informations entre les lignes.
+> Données → Filtrer → colonne Ville : cocher « Tana »
+@ Supprimer les doublons
+Cette commande efface les lignes répétées selon les colonnes choisies. L’action modifie les données : gardez l’original et notez le nombre de lignes supprimées.
+> Données → Supprimer les doublons → colonne N° de facture
+@ Validation des données
+Elle limite ce qu’on peut saisir : une liste de choix, un intervalle, une date. Les erreurs sont évitées à la source, ce qui est plus efficace que de les corriger.
+> Données → Validation → Autoriser : Liste → Tana;Fianarantsoa;Mahajanga
+@ Mise en forme conditionnelle
+Les cellules changent d’apparence selon leur valeur : fond rouge sous un seuil, barres, nuances. Limitez-vous à ce qui attire l’attention sur une décision.
+> règle : =$C2<10  → fond rouge sur toute la ligne
+@ Figer les volets
+La première ligne et la première colonne restent visibles pendant le défilement. On ne perd plus le sens des chiffres dans un grand tableau.
+> Affichage → Figer les volets → Figer la ligne supérieure
+@ Tableau croisé dynamique
+Il résume des milliers de lignes en quelques clics, sans formule : on glisse des champs dans les lignes, les colonnes et les valeurs. Après l’ajout de données, il faut l’actualiser. C’est l’outil d’Excel qui résume un grand tableau par catégories : le tableau croisé dynamique.
+> Lignes : Ville   Colonnes : Mois   Valeurs : Somme de Montant
+@ Segments
+Les segments sont des boutons visibles qui filtrent un ou plusieurs tableaux croisés. Le filtre actif se lit d’un coup d’œil, pratique pendant une présentation.
+> Analyse → Insérer un segment → Produit
+@ Graphiques
+Un graphique rend une comparaison immédiate. Les barres comparent des catégories, la courbe montre une évolution, et le secteur ne convient qu’à deux ou trois parts d’un tout.
+> ventes par ville → barres triées
+> ventes par mois  → courbe
+@ Power Query
+Cet outil importe des fichiers, les nettoie et les assemble en enregistrant chaque étape. Le mois suivant, un clic sur Actualiser rejoue tout le traitement.
+> Données → Obtenir les données → Dossier → Combiner et transformer
+@ #N/A, #REF!, #DIV/0!, #VALEUR!
+Chaque message indique une cause précise : valeur cherchée absente, cellule référencée supprimée, division par zéro ou vide, texte utilisé dans un calcul. Remontez à la cause avant de masquer.
+> #N/A      vérifier l’orthographe et les espaces
+> #DIV/0!   vérifier le diviseur
+@ Ctrl+Flèches / Ctrl+Maj+L
+La première combinaison saute au bord d’un bloc de données, et sélectionne jusque-là avec Maj. La seconde pose ou retire les filtres.
+> Ctrl+Maj+Flèche bas : sélectionne toute la colonne remplie
+@ Alt+=
+Ce raccourci insère la somme des nombres situés au-dessus ou à gauche. Vérifiez la plage proposée avant de valider.
+> placez-vous sous la colonne, Alt+=, puis Entrée
+? La colonne B contient des montants et F1 un taux de remise. Écrivez la formule de C2 à recopier vers le bas.
+= Le montant reste relatif, le taux est absolu.
+> =B2*(1-$F$1)
+? Comptez les commandes de la ville « Tana » d’au moins 50 000.
+= Deux critères dans NB.SI.ENS.
+> =NB.SI.ENS(B:B; "Tana"; C:C; ">=50000")
+? Une RECHERCHEV renvoie un prix faux sans erreur. Quelle cause probable ?
+= Le dernier argument manque : la recherche est approchée. Ajouter FAUX, ou utiliser RECHERCHEX.
+=== 2
+@ SELECT
+La requête commence par la liste des colonnes voulues. Les nommer évite de transférer des données inutiles et protège le programme si la table change.
+> SELECT nom, ville FROM clients;
+@ FROM
+Cette clause indique la table interrogée. On peut lui donner un nom court, pratique quand plusieurs tables interviennent.
+> SELECT c.nom FROM clients AS c;
+@ WHERE
+La condition ne conserve que les lignes qui la vérifient, avant tout calcul de groupe. Les textes s’écrivent entre apostrophes.
+> SELECT * FROM ventes WHERE montant >= 50000;
+@ AND, OR, NOT
+Ces mots combinent les conditions. AND est évalué avant OR : sans parenthèses, la requête peut renvoyer bien plus de lignes que prévu.
+> WHERE (ville = 'Tana' OR ville = 'Toamasina') AND montant > 10000
+> WHERE NOT statut = 'annulée'
+@ IN, BETWEEN, LIKE
+IN teste l’appartenance à une liste, BETWEEN un intervalle bornes comprises, LIKE un motif de texte où % remplace plusieurs caractères et _ un seul.
+> WHERE ville IN ('Tana', 'Antsirabe')
+> WHERE date_vente BETWEEN '2026-01-01' AND '2026-03-31'
+> WHERE nom LIKE 'Rako%'
+@ IS NULL
+NULL signifie « inconnu » : le comparer avec un signe égal ne donne jamais vrai. Il faut un test dédié.
+> WHERE telephone IS NULL
+> WHERE telephone IS NOT NULL
+@ ORDER BY / LIMIT
+Sans tri explicite, l’ordre des lignes n’est pas garanti. DESC trie du plus grand au plus petit et LIMIT garde les premières lignes.
+> SELECT nom, total FROM clients ORDER BY total DESC LIMIT 5;
+@ DISTINCT
+Il retire les lignes identiques du résultat. Si vous devez l’ajouter pour « corriger » une jointure, vérifiez d’abord la condition de celle-ci.
+> SELECT DISTINCT ville FROM clients;
+@ AS
+Un alias donne un nom lisible à une colonne calculée ou raccourcit le nom d’une table.
+> SELECT quantite * prix AS montant FROM lignes AS l;
+@ COUNT(*) / COUNT(colonne)
+La première forme compte toutes les lignes ; la seconde ignore celles où la colonne est vide. COUNT(DISTINCT …) compte les valeurs différentes.
+> SELECT COUNT(*), COUNT(telephone), COUNT(DISTINCT ville) FROM clients;
+@ SUM, AVG, MIN, MAX
+Ces fonctions calculent un total, une moyenne ou les extrêmes d’un ensemble de lignes. Les valeurs NULL sont ignorées.
+> SELECT SUM(montant), AVG(montant), MIN(montant), MAX(montant) FROM ventes;
+@ GROUP BY
+Le regroupement produit une ligne par valeur distincte et applique les calculs à chacune. Toute colonne affichée sans fonction d’agrégation doit y figurer.
+> SELECT ville, SUM(montant) AS total
+> FROM ventes GROUP BY ville;
+@ HAVING
+WHERE filtre les lignes avant le regroupement ; HAVING filtre les groupes selon le résultat d’un calcul.
+> SELECT ville, SUM(montant) AS total FROM ventes
+> GROUP BY ville HAVING SUM(montant) > 1000000;
+@ Ordre d'exécution
+La base ne lit pas la requête dans l’ordre écrit. Elle prend les tables, filtre, regroupe, filtre les groupes, choisit les colonnes puis trie. Voilà pourquoi un alias défini dans SELECT est inconnu dans WHERE.
+> FROM → WHERE → GROUP BY → HAVING → SELECT → ORDER BY
+@ Clé primaire / étrangère
+La clé primaire identifie chaque ligne. La clé étrangère d’une autre table la reprend pour créer le lien et empêche de pointer vers une ligne inexistante.
+> clients(id PK, nom)
+> ventes(id PK, client_id → clients.id, montant)
+@ INNER JOIN
+Cette jointure ne renvoie que les paires qui se correspondent. Un client sans vente n’apparaît pas.
+> SELECT c.nom, v.montant
+> FROM clients c INNER JOIN ventes v ON v.client_id = c.id;
+@ LEFT JOIN
+Toutes les lignes de la première table sont conservées ; les colonnes de la seconde valent NULL sans correspondance. On repère ainsi ce qui manque. Pour garder aussi les clients sans vente, on écrit un LEFT JOIN depuis les clients.
+> SELECT c.nom FROM clients c
+> LEFT JOIN ventes v ON v.client_id = c.id
+> WHERE v.id IS NULL;          -- clients sans achat
+@ Jointure multiple
+Chaque table jointe peut multiplier les lignes. Si une commande a trois lignes et deux paiements, les montants sont répétés : agrégez avant de joindre.
+> SELECT COUNT(*) FROM commandes c JOIN lignes l ON l.commande_id = c.id;
+> -- comparer avec le nombre de commandes
+@ Sous-requête
+Une requête placée dans une autre fournit une valeur, une liste ou une table intermédiaire.
+> SELECT * FROM ventes
+> WHERE montant > (SELECT AVG(montant) FROM ventes);
+@ CASE WHEN
+Il construit une valeur selon des conditions examinées dans l’ordre. Pratique pour créer des tranches ou des libellés.
+> SELECT montant,
+>   CASE WHEN montant >= 100000 THEN 'grand'
+>        WHEN montant >= 20000 THEN 'moyen'
+>        ELSE 'petit' END AS taille
+> FROM ventes;
+@ COALESCE
+Elle renvoie la première valeur non nulle de sa liste, pour afficher un repli ou éviter qu’un calcul devienne NULL.
+> SELECT nom, COALESCE(telephone, 'non renseigné') FROM clients;
+@ UNION ALL
+Elle met bout à bout deux résultats ayant le même nombre de colonnes et des types compatibles. UNION sans ALL supprime en plus les doublons, ce qui coûte du temps.
+> SELECT montant FROM ventes_2025
+> UNION ALL
+> SELECT montant FROM ventes_2026;
+? Affichez les trois villes au plus gros chiffre d’affaires.
+= Regrouper, trier en ordre décroissant puis limiter.
+> SELECT ville, SUM(montant) AS total FROM ventes
+> GROUP BY ville ORDER BY total DESC LIMIT 3;
+? Pourquoi « WHERE SUM(montant) > 1000 » provoque-t-il une erreur ?
+= WHERE s’exécute avant le regroupement. La condition sur un total se place dans HAVING.
+? Listez les produits jamais vendus.
+= Jointure à gauche puis test de l’absence.
+> SELECT p.nom FROM produits p
+> LEFT JOIN lignes l ON l.produit_id = p.id
+> WHERE l.produit_id IS NULL;
+=== 3
+@ Get Data
+Le bouton Obtenir les données relie le rapport à ses sources : fichiers, bases ou pages web. On choisit entre importer une copie, rapide, ou interroger la source en direct.
+> Accueil → Obtenir les données → Classeur Excel → choisir la feuille
+@ Power Query
+Avant le chargement, on prépare les données : types, erreurs, colonnes inutiles, fusion de tables. Chaque action devient une étape visible et modifiable.
+> Types modifiés → Erreurs supprimées → Requêtes fusionnées
+@ Actualisation
+Actualiser relit les sources et rejoue les étapes. Si un fichier change de nom ou de colonnes, l’actualisation échoue : gardez une structure stable.
+> Accueil → Actualiser
+@ Table de faits
+Elle contient les événements mesurés, avec leurs montants et les clés vers les axes d’analyse. Elle est longue et étroite.
+> Ventes(date, produit_id, client_id, quantite, montant)
+@ Table de dimension
+Elle décrit un axe d’analyse avec des libellés servant à filtrer et regrouper. Elle contient une ligne par élément.
+> Produit(produit_id, nom, categorie, fournisseur)
+@ Relation un-à-plusieurs
+Un produit apparaît une fois dans sa dimension et de nombreuses fois dans les ventes. Le filtre va de la dimension vers les faits, ce qui donne un modèle en étoile prévisible.
+> Produit (1) ──→ (*) Ventes
+@ Table de dates
+Les calculs dans le temps exigent un calendrier complet, sans jour manquant, avec année, trimestre et mois. On la déclare comme table de dates.
+> Calendrier = CALENDAR(DATE(2025;1;1); DATE(2026;12;31))
+@ Mesure / colonne calculée
+Une colonne calculée est évaluée ligne par ligne et stockée. Une mesure est calculée au moment de l’affichage, selon les filtres : préférez-la pour les totaux et les ratios. Le DAX est le langage de Power BI : il sert à écrire des mesures et des calculs.
+> Montant = Ventes[Quantite] * Ventes[Prix]          (colonne)
+> Chiffre = SUM(Ventes[Montant])                      (mesure)
+@ SUM, AVERAGE, COUNTROWS
+Ces fonctions additionnent une colonne, en font la moyenne ou comptent les lignes d’une table dans le contexte affiché.
+> Total = SUM(Ventes[Montant])
+> Panier moyen = AVERAGE(Ventes[Montant])
+> Nb ventes = COUNTROWS(Ventes)
+@ DISTINCTCOUNT
+Elle compte les valeurs différentes d’une colonne, par exemple les clients ayant acheté, même s’ils ont commandé plusieurs fois.
+> Clients actifs = DISTINCTCOUNT(Ventes[client_id])
+@ DIVIDE
+Elle divise deux expressions et renvoie un vide, ou une valeur choisie, quand le diviseur est nul. On l’emploie pour gérer proprement une division par zéro.
+> Marge % = DIVIDE([Marge]; [Chiffre]; 0)
+@ CALCULATE
+C’est la fonction centrale du DAX : elle évalue une mesure en ajoutant ou remplaçant des filtres.
+> Chiffre Tana = CALCULATE([Chiffre]; Client[Ville] = "Tana")
+> Année précédente = CALCULATE([Chiffre]; SAMEPERIODLASTYEAR(Calendrier[Date]))
+@ VAR / RETURN
+Les variables nomment des résultats intermédiaires. La formule devient lisible et chaque valeur n’est calculée qu’une fois.
+> Évolution =
+> VAR actuel = [Chiffre]
+> VAR avant = [Année précédente]
+> RETURN DIVIDE(actuel - avant; avant)
+@ Visuels
+Chaque visuel répond à une question : la carte montre un chiffre clé, les barres comparent, la courbe suit le temps, le tableau donne le détail.
+> chiffre clé → carte ; classement → barres ; tendance → courbe
+@ Segments et filtres
+Un segment est un filtre visible sur la page. Le volet Filtres agit sur un visuel, une page ou tout le rapport sans occuper de place.
+> segment « Année » en haut ; filtre de rapport « statut = payé »
+@ Interactions
+Par défaut, cliquer sur une barre filtre les autres visuels de la page. On règle ce comportement pour éviter les lectures trompeuses.
+> Format → Modifier les interactions → Aucune
+@ Info-bulle et extraction
+L’info-bulle ajoute des précisions au survol ; l’extraction ouvre une page détaillée sur l’élément choisi, sans surcharger la vue d’ensemble.
+> clic droit sur « Tana » → Extraire → Détail ville
+@ Service Power BI
+Le service en ligne héberge les rapports publiés. On les partage par espace de travail et l’on planifie l’actualisation des données.
+> Accueil → Publier → espace de travail « Ventes » → Actualisation planifiée
+@ Lisibilité
+Un rapport doit se comprendre sans explication orale. Un titre qui énonce la question, peu de couleurs et un alignement régulier suffisent souvent.
+> titre : « Les ventes de café reculent à Tana » plutôt que « Graphique 1 »
+? Écrivez une mesure du nombre de clients différents.
+= On compte les identifiants distincts dans les ventes.
+> Clients = DISTINCTCOUNT(Ventes[client_id])
+? Écrivez la part des ventes de Tana dans le total.
+= CALCULATE isole Tana, DIVIDE protège la division.
+> Part Tana = DIVIDE(CALCULATE([Chiffre]; Client[Ville] = "Tana"); [Chiffre])
+? Pourquoi un total par mois est-il faux sans table de dates ?
+= Les jours manquants ou des dates en texte faussent les regroupements et les comparaisons ; un calendrier complet et relié corrige cela.
+=== 4
+@ Job
+Un job Talend est un traitement dessiné : des composants reliés qui lisent, transforment et écrivent les données. Son exécution produit aussi un programme réutilisable.
+> lire le CSV → nettoyer → écrire en base
+@ Composant
+Chaque composant remplit une tâche précise et se configure dans son panneau. On le choisit dans la palette et on le dépose dans l’espace de travail.
+> tFileInputDelimited → tMap → tDBOutput
+@ Liaison Main
+Ce lien transporte les lignes d’un composant au suivant, une à une, avec la structure définie par le schéma.
+> clic droit sur la source → Row → Main
+@ OnSubjobOk
+Ce lien de déclenchement ne transporte aucune donnée : il lance l’étape suivante seulement quand la précédente s’est terminée sans erreur.
+> charger les clients ─OnSubjobOk→ charger les ventes
+@ Schéma
+Le schéma énumère les colonnes, leurs types, leur longueur et la possibilité d’être vides. Un type mal déclaré provoque des rejets ou des erreurs.
+> id Integer clé ; nom String(80) ; date_vente Date "yyyy-MM-dd"
+@ tFileInputDelimited / tFileOutputDelimited
+Ces composants lisent et écrivent des fichiers texte à colonnes séparées. On indique le chemin, le séparateur, l’encodage et la ligne d’en-tête.
+> Fichier : context.dossier + "/ventes.csv" ; séparateur : ";" ; en-tête : 1
+@ tDBInput / tDBOutput
+Le premier exécute une requête et fournit les lignes ; le second insère ou met à jour une table selon l’action choisie.
+> tDBInput  : SELECT id, nom FROM clients
+> tDBOutput : action « Insert or update », clé id
+@ tMap
+C’est le composant de transformation : il relie des flux par une clé, filtre, calcule de nouvelles colonnes et peut produire plusieurs sorties.
+> sortie.montant = ligne.quantite * ligne.prix
+> sortie.nom = StringHandling.UPCASE(ligne.nom)
+@ tFilterRow
+Il dirige les lignes qui respectent une condition vers une sortie et les autres vers la sortie de rejet.
+> condition : montant > 0  → Filter ; sinon → Reject
+@ tUniqRow
+Il sépare la première occurrence de chaque clé des répétitions. On peut ainsi charger les lignes uniques et examiner les doublons.
+> clé : numero_facture → sorties Uniques et Duplicates
+@ tSortRow / tAggregateRow
+Le premier trie selon une ou plusieurs colonnes ; le second regroupe et calcule des totaux, des moyennes ou des comptes.
+> regrouper par ville ; opération : somme de montant → total_ville
+@ tLogRow
+Il affiche les lignes dans la console. On le place temporairement pour vérifier le résultat d’une étape avant d’écrire en base.
+> tMap → tLogRow (mode tableau)
+@ Contextes
+Un contexte regroupe les valeurs qui changent d’un environnement à l’autre : serveur, dossier, identifiants. Le même job passe du test à la production sans modification.
+> contexte Test : hote=localhost ; contexte Prod : hote=db.entreprise.mg
+> utilisation : context.hote
+@ Rejets
+Les lignes invalides sont envoyées vers un fichier de rejets avec le motif. Rien ne disparaît en silence et la source peut être corrigée. Les lignes rejetées ne se suppriment pas : il faut les conserver pour analyse.
+> tMap → sortie « rejets » → rejets.csv (ligne, motif)
+@ Encodage et séparateur
+Des accents illisibles signalent un mauvais encodage ; des colonnes décalées, un mauvais séparateur. Ouvrez le fichier dans un éditeur avant de configurer.
+> encodage : "UTF-8" ; séparateur : ";" ; texte entre "\""
+? Quel enchaînement charger un CSV de ventes en écartant les montants négatifs ?
+= Lecture, filtre, écriture, avec les rejets conservés.
+> tFileInputDelimited → tFilterRow (montant > 0) → tDBOutput
+> tFilterRow ─Reject→ tFileOutputDelimited
+? Comment utiliser un autre serveur en production sans modifier le job ?
+= En remplaçant l’adresse par une variable de contexte et en choisissant le contexte au lancement.
+? Les noms « Haja » apparaissent avec des accents cassés. Que vérifier ?
+= L’encodage du composant de lecture, qui doit correspondre à celui du fichier, généralement UTF-8.
+=== 5
+@ Question
+Une demande vague donne une analyse inutile. Reformulez-la avec une mesure, une période et la décision qu’elle doit éclairer.
+> vague : « Comment vont les ventes ? »
+> précis : « Les ventes de café à Tana ont-elles baissé au 3e trimestre, et pourquoi ? »
+@ Données
+Notez d’où viennent les données, la période couverte, le sens de chaque colonne et ce qui manque. Vos conclusions dépendent de ces limites.
+> source : caisse ; période : janv.–sept. 2026 ; manque : ventes en ligne
+@ Nettoyage
+Avant de calculer, traitez les doublons, les valeurs absentes, les unités mélangées et les orthographes différentes. Conservez le fichier d’origine et la liste des corrections.
+> « Tana », « Antananarivo », « tana » → « Antananarivo »
+@ Analyse
+Un chiffre seul ne dit rien : comparez-le à une autre période, un objectif ou un autre groupe, et découpez-le pour localiser l’écart.
+> baisse totale de 8 % → par ville → presque entièrement Toamasina
+@ Titre porteur
+Le titre d’un visuel annonce la conclusion, pour que le public la retienne sans chercher.
+> « Toamasina explique 80 % de la baisse » plutôt que « Ventes par ville »
+@ Un message par visuel
+Un graphique qui veut tout montrer ne montre rien. Retirez les séries, décorations et couleurs qui ne soutiennent pas le message. Pour montrer une évolution dans le temps, le graphique adapté est une courbe.
+> garder une couleur vive pour Toamasina, le reste en gris
+@ Axes
+Des barres dont l’axe ne part pas de zéro exagèrent les écarts. Indiquez toujours les unités et la période.
+> axe à partir de 0 ; titre d’axe : millions d’Ar
+@ Structure
+Une restitution suit un fil : la situation, ce que montrent les données, l’explication la plus probable et l’action proposée. Une présentation se termine par une recommandation.
+> contexte → constat → cause probable → recommandation
+@ Durée
+Préparez d’abord la conclusion en une phrase, puis les détails si l’on vous les demande. Le temps de parole est souvent plus court que prévu.
+> « La baisse vient de Toamasina : relançons deux points de vente. »
+@ Questions
+Anticipez les objections sur la qualité des données, la période choisie ou d’autres causes possibles, et dites clairement ce que vous ne savez pas.
+> « Les ventes en ligne ne sont pas incluses ; elles pèsent environ 5 %. »
+? Reformulez « les clients sont-ils contents ? » en question mesurable.
+= Par exemple : « La note moyenne de satisfaction a-t-elle changé entre le 2e et le 3e trimestre, par agence ? »
+? Quel graphique et quel titre pour montrer qu’un seul produit fait la moitié des ventes ?
+= Des barres triées, le produit en couleur, avec un titre qui énonce le fait : « Le café réalise la moitié du chiffre d’affaires ».
+? Citez deux limites à annoncer avant de conclure à une baisse des ventes.
+= Une période incomplète et l’absence d’un canal de vente, qui pourraient expliquer l’écart observé.

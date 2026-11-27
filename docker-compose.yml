@@ -1,0 +1,24 @@
+name: formeo
+
+services:
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: formeo
+      POSTGRES_PASSWORD: formeo
+      POSTGRES_DB: formeo
+    ports:
+      # 5432 à 5434 sont souvent déjà pris en local : on expose sur 5435.
+      - '127.0.0.1:5435:5432'
+    volumes:
+      # Volume nommé (et non un dossier du projet) : Postgres refuse les disques NTFS.
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U formeo -d formeo']
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  pgdata:

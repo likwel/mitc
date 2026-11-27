@@ -1,0 +1,543 @@
+=== 1
+@ Client / serveur
+Le client est le programme qui demande une page, le plus souvent votre navigateur. Le serveur est l’ordinateur qui reçoit la demande, prépare la réponse et la renvoie. Un même site répond ainsi à des milliers de clients en même temps. Dans une application web, c’est donc le client (navigateur) qui envoie la requête.
+> Navigateur  → « donne-moi la page /produits » → Serveur
+> Navigateur  ← page HTML, styles et images      ← Serveur
+@ URL
+L’URL est l’adresse complète d’une ressource sur le web. Chaque partie a un rôle : comment parler au serveur, quel serveur, quelle page et avec quels réglages.
+> https://boutique.mg/produits?categorie=cafe&page=2
+> protocole : https   domaine : boutique.mg
+> chemin : /produits  paramètres : categorie=cafe et page=2
+@ HTTP / HTTPS
+HTTP est la règle de dialogue entre le navigateur et le serveur : une requête, puis une réponse. HTTPS ajoute un chiffrement, pour que personne sur le réseau ne puisse lire ou modifier les échanges. Tout site moderne doit utiliser HTTPS.
+> GET /contact HTTP/1.1
+> Host: boutique.mg
+@ Codes
+Chaque réponse du serveur porte un code à trois chiffres qui résume le résultat. Les 2xx signalent un succès, les 3xx une redirection, les 4xx une erreur de la demande et les 5xx une panne du serveur. Un code 404 signifie : la ressource demandée est introuvable.
+> 200  la page est envoyée
+> 301  l’adresse a changé définitivement
+> 404  la page n’existe pas
+> 500  le serveur a rencontré une erreur
+@ Outils du navigateur
+Les outils de développement, ouverts avec la touche F12, montrent comment la page est construite. L’onglet Éléments affiche le HTML et le CSS appliqué ; l’onglet Réseau liste les requêtes et leurs codes. On peut modifier la page pour essayer, sans toucher au site réel.
+@ Structure
+Tout document HTML suit le même squelette. La première ligne annonce le HTML moderne, la partie head contient les informations sur la page, et body contient ce qui est affiché.
+> <!doctype html>
+> <html lang="fr">
+>   <head><meta charset="utf-8"><title>Ma boutique</title></head>
+>   <body><h1>Bienvenue</h1></body>
+> </html>
+@ Titres et texte
+Les titres vont de h1, le plus important, à h6 : on les utilise dans l’ordre, avec un seul h1 par page. Le paragraphe p porte le texte courant, strong marque une importance et em une insistance.
+> <h1>Nos cafés</h1>
+> <h2>Arabica</h2>
+> <p>Un café <strong>doux</strong> et <em>parfumé</em>.</p>
+@ Listes
+Une liste ul affiche des puces quand l’ordre n’a pas d’importance ; une liste ol numérote les éléments quand l’ordre compte. Chaque élément s’écrit dans une balise li.
+> <ol>
+>   <li>Moudre le café</li>
+>   <li>Verser l’eau chaude</li>
+> </ol>
+@ Liens et images
+La balise a crée un lien vers l’adresse donnée par href. La balise img affiche l’image désignée par src ; l’attribut alt la décrit pour les personnes qui ne la voient pas et pour les moteurs de recherche.
+> <a href="/contact">Nous écrire</a>
+> <img src="images/vanille.jpg" alt="Gousses de vanille séchées">
+@ Sémantique
+Les balises sémantiques disent à quoi sert chaque zone : en-tête, navigation, contenu principal, section, article, pied de page. La page devient plus claire pour les lecteurs d’écran, les moteurs de recherche et les développeurs.
+> <header>…</header>
+> <nav>…</nav>
+> <main><article>…</article></main>
+> <footer>…</footer>
+@ Tableaux
+Un tableau sert à présenter des données organisées en lignes et en colonnes, jamais à mettre la page en forme. Les titres de colonnes se placent dans thead avec th, les données dans tbody avec td.
+> <table>
+>   <thead><tr><th>Produit</th><th>Prix</th></tr></thead>
+>   <tbody><tr><td>Riz</td><td>3 000 Ar</td></tr></tbody>
+> </table>
+@ Formulaires
+Un formulaire recueille des informations et les envoie au serveur. Chaque champ a un label relié par l’attribut for, ce qui permet de cliquer sur le texte et aide les lecteurs d’écran.
+> <form action="/commande" method="post">
+>   <label for="nom">Nom</label>
+>   <input id="nom" name="nom" type="text">
+>   <button type="submit">Commander</button>
+> </form>
+@ Validation
+Le navigateur peut vérifier la saisie avant l’envoi, sans écrire de JavaScript. Cette vérification aide l’utilisateur, mais le serveur doit toujours contrôler à nouveau les données.
+> <input type="email" required>
+> <input type="number" min="1" max="10">
+> <input type="text" pattern="[0-9]{10}" title="Dix chiffres">
+@ Sélecteurs
+Un sélecteur désigne les éléments auxquels une règle CSS s’applique. On peut viser une balise, une classe réutilisable, un identifiant unique, un élément placé dans un autre ou un état comme le survol.
+> p { color: #333; }
+> .prix { font-weight: bold; }
+> #entete { background: navy; }
+> nav a:hover { text-decoration: underline; }
+@ Cascade et spécificité
+Quand plusieurs règles visent le même élément, la plus précise l’emporte : un identifiant bat une classe, qui bat une balise. À précision égale, la dernière règle écrite gagne.
+> p { color: black; }
+> .alerte { color: red; }   /* gagne sur la règle p */
+@ Modèle de boîte
+Chaque élément est une boîte : le contenu, entouré d’un espace intérieur (padding), d’une bordure puis d’une marge extérieure. Avec box-sizing: border-box, la largeur indiquée inclut le padding et la bordure, ce qui évite les débordements.
+> * { box-sizing: border-box; }
+> .carte { width: 300px; padding: 16px; border: 1px solid #ccc; margin: 8px; }
+@ Unités
+Le pixel est une taille fixe. Les unités relatives s’adaptent : le pourcentage se calcule sur le parent, em sur la taille du texte de l’élément, rem sur celle de la page, vw et vh sur la fenêtre.
+> html { font-size: 16px; }
+> h1 { font-size: 2rem; }        /* 32 px */
+> .banniere { height: 50vh; }    /* la moitié de la hauteur de l’écran */
+@ Texte et couleurs
+CSS règle la police, sa taille, la couleur du texte et le fond. Choisissez un contraste suffisant entre le texte et le fond, pour que la page reste lisible au soleil comme pour une vue fragile.
+> body { font-family: Arial, sans-serif; font-size: 1rem; color: #222; background: #fff; }
+@ Position
+La propriété position change la façon de placer un élément. Static suit l’ordre normal, relative décale l’élément, absolute le place par rapport à un parent positionné, fixed par rapport à la fenêtre et sticky le colle lors du défilement.
+> .carte { position: relative; }
+> .badge { position: absolute; top: 8px; right: 8px; }
+> header { position: sticky; top: 0; }
+@ Flexbox
+Flexbox aligne des éléments sur une ligne ou une colonne et répartit l’espace entre eux. On l’active sur le parent, puis on règle l’alignement horizontal, vertical et l’écart.
+> nav { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+@ Grid
+Grid organise la page en lignes et en colonnes à la fois. L’unité fr partage l’espace restant, et la fonction repeat évite de répéter la même valeur.
+> .galerie { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+? Une page affiche « 404 » quand on clique sur un lien. Que signifie ce code et que faut-il vérifier ?
+= Le serveur n’a rien trouvé à cette adresse. Il faut vérifier l’orthographe du chemin dans href et l’existence du fichier ou de la route.
+? Écrivez le HTML d’un formulaire demandant un e-mail obligatoire, avec son libellé et un bouton d’envoi.
+= Le libellé est relié au champ par for et id ; type="email" et required activent la validation.
+> <form action="/inscription" method="post">
+>   <label for="email">E-mail</label>
+>   <input id="email" name="email" type="email" required>
+>   <button type="submit">Valider</button>
+> </form>
+? Placez trois cartes côte à côte, de même largeur, séparées de 16 pixels.
+= Une grille à trois colonnes égales suffit.
+> .cartes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+=== 2
+@ meta viewport
+Sans cette balise, un téléphone affiche la page comme un grand écran réduit, illisible. Elle demande d’utiliser la largeur réelle de l’appareil, au zoom normal.
+> <meta name="viewport" content="width=device-width, initial-scale=1">
+@ Mobile first
+On écrit d’abord les styles du petit écran, puis on ajoute des règles pour les écrans plus larges. Le code reste simple sur téléphone et s’enrichit progressivement. Concrètement, on écrit d’abord le style des petits écrans ; il s’agit de concevoir d’abord pour les petits écrans, puis d’élargir.
+> .cartes { display: grid; gap: 12px; }                 /* une colonne */
+> @media (min-width: 768px) {
+>   .cartes { grid-template-columns: repeat(2, 1fr); }  /* deux colonnes */
+> }
+@ Images fluides
+Une image plus large que son bloc crée un défilement horizontal. En limitant sa largeur maximale à celle du parent, elle rétrécit quand il le faut sans jamais être agrandie au-delà de sa taille.
+> img { max-width: 100%; height: auto; }
+@ Unités relatives
+Les tailles en rem et en pourcentage suivent la taille du texte et de l’écran. Un utilisateur qui agrandit la police de son navigateur obtient alors une page cohérente.
+> .contenu { width: 90%; max-width: 60rem; }
+@ Conteneur
+Le conteneur Bootstrap centre le contenu et gère les marges latérales. La variante container a une largeur maximale selon l’écran ; container-fluid occupe toujours toute la largeur.
+> <div class="container">…</div>
+> <div class="container-fluid">…</div>
+@ Ligne et colonnes
+La grille découpe chaque ligne en douze parts. Les classes indiquent combien de parts occupe une colonne selon la taille de l’écran.
+> <div class="row">
+>   <div class="col-12 col-md-6 col-lg-4">Produit</div>
+> </div>
+> <!-- toute la largeur, puis la moitié, puis le tiers -->
+@ Points de rupture
+Un point de rupture est une largeur à partir de laquelle la mise en page change. La classe sans suffixe vaut pour toutes les tailles ; md s’applique à partir de 768 pixels et lg à partir de 992.
+> col-12      toujours
+> col-sm-6    dès 576 px
+> col-lg-3    dès 992 px
+@ Gouttières
+La gouttière est l’espace entre les colonnes et entre les lignes. Les classes g-0 à g-5 le règlent, du collé au très aéré.
+> <div class="row g-3">…</div>
+@ Espacements
+Les classes d’espacement évitent d’écrire du CSS : m pour la marge, p pour l’intérieur, suivies d’un côté facultatif (t, b, s, e, x, y) et d’une taille de 0 à 5.
+> <div class="p-4 mb-3 mx-auto">…</div>
+@ Affichage
+Les classes dont le nom commence par d- montrent ou cachent un élément selon l’écran. On masque par exemple un menu détaillé sur téléphone pour le montrer sur ordinateur.
+> <nav class="d-none d-md-block">Menu complet</nav>
+> <button class="d-md-none">Menu</button>
+@ Alignement
+Ces classes centrent le texte ou répartissent les éléments d’une zone flexible. Elles correspondent directement aux propriétés text-align et justify-content.
+> <h2 class="text-center">Promotions</h2>
+> <div class="d-flex justify-content-between align-items-center">…</div>
+@ Boutons
+La classe btn donne la forme d’un bouton, complétée par une couleur selon l’importance de l’action. Une seule action principale par écran rend le choix évident.
+> <button class="btn btn-primary">Acheter</button>
+> <button class="btn btn-outline-secondary">Annuler</button>
+@ Barre de navigation
+La barre de navigation Bootstrap présente les liens en ligne sur grand écran et les replie derrière un bouton sur mobile. Le repli nécessite le fichier JavaScript de Bootstrap.
+> <nav class="navbar navbar-expand-md bg-light">
+>   <a class="navbar-brand" href="/">Boutique</a>
+>   <button class="navbar-toggler" data-bs-toggle="collapse" data-bs-target="#menu">☰</button>
+>   <div class="collapse navbar-collapse" id="menu">…</div>
+> </nav>
+@ Cartes, alertes, modales
+Une carte regroupe une image, un titre et un texte ; une alerte attire l’attention sur un message ; une modale ouvre une fenêtre par-dessus la page. Ces composants prêts à l’emploi gardent un style cohérent.
+> <div class="card"><div class="card-body"><h3 class="card-title">Café</h3></div></div>
+> <div class="alert alert-success">Commande enregistrée.</div>
+@ Formulaires
+Les classes de formulaire alignent les champs et leurs libellés et les rendent confortables sur mobile. Un libellé reste indispensable, même quand un texte d’exemple apparaît dans le champ.
+> <label for="ville" class="form-label">Ville</label>
+> <input id="ville" class="form-control" placeholder="Antananarivo">
+@ Zoning
+Le zoning est un dessin rapide des grandes zones de la page, avant tout choix de couleurs. Il permet de décider de l’ordre des informations et de ce qui doit être visible en premier.
+> [ logo        menu ]
+> [   image d’accueil  ]
+> [ carte ][ carte ][ carte ]
+> [      pied de page   ]
+@ Tests
+Le mode appareil des outils du navigateur simule différentes largeurs d’écran. Vérifiez qu’aucun défilement horizontal n’apparaît, que les boutons sont faciles à toucher, puis essayez sur un vrai téléphone.
+? Que se passe-t-il sur téléphone si la balise meta viewport manque ?
+= La page est affichée comme sur un grand écran puis réduite : le texte devient minuscule et les media queries ne réagissent pas comme prévu.
+? Avec Bootstrap, affichez quatre produits : un par ligne sur téléphone, deux sur tablette, quatre sur ordinateur.
+= Chaque colonne prend douze parts, puis six, puis trois.
+> <div class="row g-3">
+>   <div class="col-12 col-md-6 col-lg-3">Produit</div>
+>   <!-- à répéter quatre fois -->
+> </div>
+? Une photo de 1 200 pixels provoque un défilement horizontal sur mobile. Corrigez-le.
+= Il faut limiter la largeur de l’image à celle de son bloc.
+> img { max-width: 100%; height: auto; }
+=== 3
+@ const / let
+Une variable déclarée avec const ne peut pas recevoir une nouvelle valeur ; let le permet. Prenez const par défaut et let seulement si la valeur doit changer. L’ancien mot var a des règles de portée déroutantes.
+> const tva = 0.2;
+> let total = 0;
+> total = total + 5000;
+@ Types
+Chaque valeur a un type : texte, nombre, vrai ou faux, absence volontaire (null), valeur non définie (undefined) ou objet. L’opérateur typeof aide à vérifier ce que l’on manipule.
+> typeof 'Riz'      // "string"
+> typeof 3000       // "number"
+> typeof true       // "boolean"
+@ Comparaison
+L’opérateur === compare la valeur et le type, sans transformation cachée. L’opérateur == convertit les valeurs avant de comparer, ce qui produit des résultats surprenants.
+> 5 === '5'   // false
+> 5 == '5'    // true, à éviter
+> a !== b     // différents
+@ Conditions
+Une condition exécute un bloc seulement si elle est vraie. Switch convient à plusieurs valeurs précises, et l’opérateur ternaire choisit entre deux valeurs en une ligne.
+> if (total > 100000) { remise = 0.1; } else { remise = 0; }
+> const libelle = stock > 0 ? 'En stock' : 'Épuisé';
+@ Boucles
+Une boucle répète des instructions. La boucle for compte, for…of parcourt les éléments d’une liste et while continue tant qu’une condition reste vraie.
+> for (let i = 0; i < 3; i++) console.log(i);
+> for (const produit of produits) console.log(produit.nom);
+@ Fonctions
+Une fonction regroupe des instructions sous un nom, reçoit des paramètres et peut renvoyer un résultat. La forme fléchée est plus courte, pratique pour les petites fonctions.
+> function ttc(ht) { return ht * 1.2; }
+> const double = (a) => a * 2;
+@ Tableaux
+Un tableau est une liste ordonnée. Les méthodes map, filter, find et reduce transforment, sélectionnent, cherchent ou totalisent sans écrire de boucle.
+> const prix = [3000, 12000, 45000];
+> prix.map((p) => p * 2);               // [6000, 24000, 90000]
+> prix.filter((p) => p > 5000);         // [12000, 45000]
+> prix.reduce((t, p) => t + p, 0);      // 60000
+@ Objets
+Un objet associe des noms de propriétés à des valeurs. La déstructuration extrait des propriétés dans des variables, et l’opérateur … crée une copie que l’on peut modifier sans toucher à l’original.
+> const produit = { nom: 'Café', prix: 12000 };
+> const { nom, prix } = produit;
+> const promo = { ...produit, prix: 10000 };
+@ Chaînes
+Les textes entre accents graves acceptent des variables et plusieurs lignes. Des méthodes permettent de chercher un mot ou de découper la chaîne.
+> const message = `${nom} coûte ${prix} Ar`;
+> message.includes('Café');        // true
+> 'riz,café,vanille'.split(',');   // ['riz', 'café', 'vanille']
+@ Sélectionner
+Avant de modifier la page, il faut désigner l’élément avec un sélecteur CSS. La première méthode renvoie le premier élément trouvé, la seconde la liste de tous les éléments.
+> const titre = document.querySelector('h1');
+> const cartes = document.querySelectorAll('.carte');
+@ Modifier
+Une fois l’élément trouvé, on change son texte, ses classes ou ses attributs. Préférez textContent à innerHTML pour afficher une saisie : aucun code ne peut alors s’y glisser. Pour une saisie, textContent est préférable à innerHTML : aucun code ne peut s’y injecter.
+> titre.textContent = 'Promotions';
+> titre.classList.add('actif');
+> image.setAttribute('alt', 'Panier de vanille');
+@ Créer
+On peut fabriquer un élément, le remplir, puis l’ajouter à la page. La méthode remove l’enlève.
+> const ligne = document.createElement('li');
+> ligne.textContent = 'Vanille';
+> liste.append(ligne);
+> ligne.remove();
+@ Événements
+Un événement signale une action : clic, saisie, envoi de formulaire. On enregistre une fonction qui sera appelée à chaque fois que l’événement se produit.
+> bouton.addEventListener('click', () => ajouterAuPanier());
+> champ.addEventListener('input', (e) => console.log(e.target.value));
+@ preventDefault
+Par défaut, envoyer un formulaire recharge la page. Cette méthode annule le comportement normal pour traiter les données en JavaScript.
+> formulaire.addEventListener('submit', (event) => {
+>   event.preventDefault();
+>   envoyer();
+> });
+@ Promesse
+Une promesse représente un résultat qui arrivera plus tard, comme la réponse d’un serveur. Elle réussit ou échoue ; then traite la réussite et catch l’erreur.
+> fetch('/api/produits')
+>   .then((reponse) => reponse.json())
+>   .catch((erreur) => console.error(erreur));
+@ async / await
+Une fonction async peut attendre une promesse avec await, sans bloquer la page. Le code se lit de haut en bas, comme du code ordinaire.
+> async function charger() {
+>   const reponse = await fetch('/api/produits');
+>   return await reponse.json();
+> }
+@ fetch
+Cette fonction envoie une requête HTTP. Elle n’échoue pas sur un code 404 ou 500 : il faut vérifier la propriété ok avant d’utiliser la réponse.
+> const reponse = await fetch('/api/produits');
+> if (!reponse.ok) throw new Error('Erreur ' + reponse.status);
+@ try / catch
+Le bloc try contient le code qui peut échouer ; catch reçoit l’erreur et permet d’afficher un message utile au lieu d’une page figée.
+> try {
+>   await charger();
+> } catch (erreur) {
+>   message.textContent = 'Connexion impossible. Réessayez.';
+> }
+@ JSON
+JSON est un format texte pour échanger des données. On convertit un objet en texte avant de l’envoyer, et le texte reçu en objet avant de l’utiliser.
+> const texte = JSON.stringify({ nom: 'Riz', prix: 3000 });
+> const objet = JSON.parse(texte);
+@ console.log et points d'arrêt
+L’onglet Console affiche les messages et les erreurs avec le numéro de ligne. Dans l’onglet Sources, un point d’arrêt met le programme en pause pour examiner les variables pas à pas.
+> console.log('panier', panier);
+> console.table(produits);
+? À partir de la liste de prix 3000, 12000 et 45000, calculez le total des prix supérieurs à 5000.
+= On filtre puis on additionne : le résultat est 57000.
+> const total = [3000, 12000, 45000].filter((p) => p > 5000).reduce((t, p) => t + p, 0);
+? Au clic sur un bouton, ajoutez « Vanille » à la liste identifiée par panier.
+= On écoute le clic, on crée l’élément puis on l’ajoute.
+> bouton.addEventListener('click', () => {
+>   const li = document.createElement('li');
+>   li.textContent = 'Vanille';
+>   document.querySelector('#panier').append(li);
+> });
+? Pourquoi un appel qui répond 500 ne passe-t-il pas dans le bloc catch avec fetch ?
+= Pour fetch, le serveur a répondu : la promesse réussit. Il faut tester reponse.ok et lancer soi-même une erreur.
+=== 4
+@ Rôle
+Node.js permet d’exécuter JavaScript en dehors du navigateur, notamment sur un serveur. On l’utilise pour lire des fichiers, interroger une base de données et répondre aux requêtes.
+> node serveur.js
+@ npm
+npm est le gestionnaire de paquets de Node.js. Il installe des bibliothèques, enregistre leurs versions dans package.json et lance les scripts du projet.
+> npm init -y
+> npm install express
+> npm run dev
+@ Modules
+Un programme se découpe en fichiers appelés modules, qui exportent et importent des fonctions. La syntaxe moderne utilise import ; l’ancienne, encore répandue, utilise require.
+> import express from 'express';
+> const fs = require('node:fs');   // ancienne forme
+@ Variables d'environnement
+Les réglages qui changent selon la machine, comme le port ou un mot de passe, se donnent par des variables d’environnement. Ils ne sont ainsi pas écrits dans le code.
+> const port = process.env.PORT ?? 3000;
+@ Application
+L’objet application représente le serveur web : on y déclare les routes, puis on l’écoute sur un port.
+> const app = express();
+> app.listen(3000, () => console.log('Serveur prêt'));
+@ Routes
+Une route associe un verbe HTTP et un chemin à une fonction. Quand une requête correspond, la fonction prépare la réponse.
+> app.get('/produits', (req, res) => res.json(produits));
+> app.post('/produits', creerProduit);
+> app.delete('/produits/:id', supprimerProduit);
+@ Paramètres
+La requête apporte des informations à trois endroits : dans le chemin, après le point d’interrogation et dans le corps envoyé.
+> // GET /produits/7?devise=mga
+> req.params.id      // "7"
+> req.query.devise   // "mga"
+> req.body           // données envoyées en POST
+@ Réponses
+Le serveur répond avec un code et, souvent, des données. Chaque requête doit recevoir exactement une réponse, sinon le client attend indéfiniment.
+> res.json(produit);
+> res.status(201).json(nouveau);
+> res.sendStatus(204);
+@ Middleware
+Un middleware s’exécute entre l’arrivée de la requête et la route : lecture du corps, journal, contrôle d’accès. Il appelle next pour laisser la suite se dérouler.
+> app.use(express.json());
+> app.use((req, res, next) => { console.log(req.method, req.url); next(); });
+@ Erreurs
+Un gestionnaire d’erreurs reçoit quatre paramètres et se déclare après les routes. Il transforme une panne en réponse claire sans dévoiler de détails internes.
+> app.use((erreur, req, res, next) => {
+>   console.error(erreur);
+>   res.status(500).json({ message: 'Erreur interne' });
+> });
+@ Ressources
+Dans une API REST, les adresses désignent des choses, nommées au pluriel, et non des actions. L’identifiant placé à la fin désigne un élément précis.
+> /produits        la liste
+> /produits/7      le produit numéro 7
+@ Verbes
+Le verbe HTTP indique l’action : lire, créer, remplacer ou modifier, supprimer. La même adresse peut donc servir à plusieurs opérations.
+> GET /produits/7      lire
+> POST /produits       créer
+> PATCH /produits/7    modifier un champ
+> DELETE /produits/7   supprimer
+@ Codes
+Un code juste évite au client de deviner. On distingue la création, l’absence de contenu, la demande invalide, le manque d’identification et le manque de droit.
+> 200 réussi     201 créé          204 réussi sans contenu
+> 400 invalide   401 non connecté  403 interdit   404 introuvable
+@ Validation
+Ne faites jamais confiance aux données reçues : elles peuvent venir d’un autre programme que votre site. Contrôlez la présence, le type et les limites de chaque champ.
+> if (typeof req.body.prix !== 'number' || req.body.prix <= 0) {
+>   return res.status(400).json({ message: 'Prix invalide' });
+> }
+@ CORS
+Le navigateur empêche une page d’appeler une API située sur une autre origine, sauf si l’API l’autorise. Listez les origines connues au lieu d’autoriser tout le monde.
+> app.use(cors({ origin: 'https://boutique.mg' }));
+@ Postman
+Postman envoie des requêtes à une API sans écrire d’interface. On choisit la méthode, les en-têtes et le corps, puis on range les essais dans une collection partageable.
+> POST http://localhost:3000/produits
+> Content-Type: application/json
+> { "nom": "Riz", "prix": 3000 }
+? Quelle route et quel code utiliser pour créer un client ?
+= La route POST /clients, qui répond 201 avec le client créé, ou 400 si les données sont invalides.
+? Écrivez une route qui renvoie le produit demandé, ou 404 s’il n’existe pas.
+= On compare l’identifiant reçu, converti en nombre.
+> app.get('/produits/:id', (req, res) => {
+>   const produit = produits.find((p) => p.id === Number(req.params.id));
+>   if (!produit) return res.status(404).json({ message: 'Introuvable' });
+>   res.json(produit);
+> });
+? Pourquoi req.body est-il indéfini lors d’un envoi JSON ?
+= Le middleware qui lit le corps n’est pas activé : il faut ajouter app.use(express.json()) avant les routes.
+=== 5
+@ Table, ligne, colonne
+Une base relationnelle range les données dans des tables. Chaque colonne décrit une information et chaque ligne un enregistrement complet.
+> produits
+> id | nom     | prix
+> 1  | Riz     | 3000
+> 2  | Vanille | 45000
+@ Types
+Le type d’une colonne limite les valeurs acceptées. Choisir le bon type évite les erreurs et permet de calculer et de trier correctement.
+> quantite INT
+> nom VARCHAR(80)
+> prix DECIMAL(10,2)
+> livre_le DATE
+> actif BOOLEAN
+@ Clé primaire
+La clé primaire identifie chaque ligne sans doublon possible. On utilise souvent un numéro attribué automatiquement par la base.
+> id INT PRIMARY KEY AUTO_INCREMENT
+@ Clé étrangère
+Une clé étrangère contient l’identifiant d’une ligne d’une autre table. La base refuse alors une référence vers une ligne inexistante.
+> client_id INT NOT NULL,
+> FOREIGN KEY (client_id) REFERENCES clients(id)
+@ Contraintes
+Les contraintes sont des règles garanties par la base elle-même : valeur obligatoire, valeur unique ou valeur proposée par défaut. Elles protègent les données quel que soit le programme qui écrit.
+> email VARCHAR(120) NOT NULL UNIQUE,
+> statut VARCHAR(20) DEFAULT 'nouveau'
+@ CREATE TABLE
+Cette instruction définit la structure d’une table avant d’y enregistrer des données.
+> CREATE TABLE clients (
+>   id INT PRIMARY KEY AUTO_INCREMENT,
+>   nom VARCHAR(80) NOT NULL
+> );
+@ SELECT
+SELECT lit des données. On choisit les colonnes, on filtre les lignes, on trie le résultat et on limite sa taille.
+> SELECT nom, prix FROM produits
+> WHERE prix < 20000
+> ORDER BY prix DESC
+> LIMIT 10;
+@ INSERT
+INSERT ajoute une ou plusieurs lignes. Nommer les colonnes rend la requête lisible et résistante aux évolutions de la table.
+> INSERT INTO produits (nom, prix) VALUES ('Café', 12000), ('Riz', 3000);
+@ UPDATE
+UPDATE change des lignes existantes. Sans condition WHERE, toutes les lignes sont modifiées : testez d’abord la condition avec un SELECT.
+> UPDATE produits SET prix = 13000 WHERE id = 2;
+@ DELETE
+DELETE supprime des lignes, définitivement. La condition WHERE est essentielle, et une sauvegarde récente permet de réparer une erreur. Exécuté sans WHERE, DELETE FROM produits supprime toutes les lignes.
+> DELETE FROM produits WHERE id = 2;
+@ JOIN
+Une jointure assemble les lignes de deux tables qui se correspondent, généralement par une clé étrangère.
+> SELECT c.nom, v.montant
+> FROM ventes v
+> JOIN clients c ON c.id = v.client_id;
+@ Pilote
+Le pilote permet à Node.js de parler à la base. Un pool garde plusieurs connexions ouvertes et les réutilise, ce qui évite d’en créer une à chaque requête.
+> import mysql from 'mysql2/promise';
+> const pool = mysql.createPool({ host: 'localhost', user: 'app', database: 'boutique' });
+@ Requêtes paramétrées
+Coller une saisie dans le texte SQL permet à un attaquant de détourner la requête. Avec des marqueurs, la valeur est transmise à part et n’est jamais interprétée comme du code. Pour éviter l’injection SQL, la règle est d’utiliser des requêtes paramétrées.
+> const [lignes] = await pool.execute(
+>   'SELECT * FROM produits WHERE nom = ?', [saisie]
+> );
+@ Secrets
+Les mots de passe de la base se placent dans un fichier .env lu au démarrage. Ce fichier est exclu de Git et chaque environnement possède le sien.
+> DB_PASSWORD=motdepasse
+> const motDePasse = process.env.DB_PASSWORD;
+@ Sauvegarde
+Une sauvegarde est une copie exploitable de la base. Programmez-la, conservez-la ailleurs que sur le serveur et essayez de la restaurer de temps en temps.
+> mysqldump -u app -p boutique > sauvegarde.sql
+> mysql -u app -p boutique < sauvegarde.sql
+? Créez une table categories avec un identifiant automatique et un nom unique obligatoire.
+= La clé primaire est automatique, le nom est protégé par deux contraintes.
+> CREATE TABLE categories (
+>   id INT PRIMARY KEY AUTO_INCREMENT,
+>   nom VARCHAR(60) NOT NULL UNIQUE
+> );
+? Augmentez de 10 % le prix des seuls produits qui coûtent moins de 5 000.
+= La condition limite la modification aux lignes voulues.
+> UPDATE produits SET prix = prix * 1.10 WHERE prix < 5000;
+? Une recherche assemble la saisie dans la requête. Quel est le risque et la correction ?
+= L’injection SQL : la saisie peut modifier la requête. On utilise une requête paramétrée avec un marqueur ?.
+=== 6
+@ git init / clone
+La première commande transforme un dossier en dépôt suivi par Git. La seconde copie un dépôt existant avec tout son historique.
+> git init
+> git clone https://github.com/equipe/boutique.git
+@ status, add, commit
+La commande status montre les fichiers modifiés, add choisit ceux à enregistrer et commit crée un point de l’historique accompagné d’un message clair. En résumé, git commit enregistre un état du code dans l’historique.
+> git status
+> git add index.html style.css
+> git commit -m "Ajoute la page des produits"
+@ log, diff
+La commande log liste les enregistrements passés ; diff montre les lignes ajoutées et supprimées avant de les enregistrer.
+> git log --oneline
+> git diff
+@ branch, switch, merge
+Une branche permet de travailler sur une fonction sans déranger la version principale. Une fois le travail validé, on la fusionne.
+> git switch -c panier
+> git switch main
+> git merge panier
+@ push, pull
+La commande push envoie vos enregistrements vers le dépôt distant ; pull récupère ceux des collègues. Tirez avant de commencer à travailler.
+> git pull
+> git push -u origin panier
+@ .gitignore
+Ce fichier liste ce que Git doit ignorer : secrets, bibliothèques téléchargées, fichiers générés. Un secret déjà envoyé doit être changé, le retirer ne suffit pas. Le mot de passe de la base se place dans une variable d’environnement non versionnée, jamais dans un fichier envoyé au dépôt.
+> node_modules/
+> .env
+> dist/
+@ Conflit
+Un conflit survient quand deux personnes modifient les mêmes lignes. Git marque les deux versions ; vous choisissez le bon contenu, retirez les marques, puis enregistrez.
+> <<<<<<< HEAD
+> prix = 12000
+> =======
+> prix = 13000
+> >>>>>>> panier
+@ Pull request
+Une pull request propose de fusionner une branche et ouvre une discussion. Un collègue relit les changements, demande des corrections puis approuve.
+@ Hébergement statique
+Un site composé de fichiers HTML, CSS et JavaScript se publie sur un hébergement statique, simple et peu coûteux. Il n’exécute aucun code côté serveur.
+> npm run build        # produit le dossier dist/ à publier
+@ Service Node
+Une API a besoin d’un service qui exécute Node.js en permanence et la redémarre en cas de panne. La commande de démarrage et le port sont fournis à la plateforme.
+> "scripts": { "start": "node serveur.js" }
+@ Base hébergée
+Une base hébergée est gérée par un fournisseur, avec sauvegardes. L’application la rejoint grâce à une chaîne de connexion placée dans une variable d’environnement.
+> DATABASE_URL=mysql://app:motdepasse@serveur:3306/boutique
+@ HTTPS et domaine
+Le nom de domaine donne une adresse lisible et le certificat HTTPS chiffre les échanges. La plupart des hébergeurs obtiennent et renouvellent le certificat automatiquement.
+@ Journaux
+Les journaux enregistrent les messages et les erreurs du serveur. Ils indiquent l’heure, la requête et la cause : consultez-les avant de modifier quoi que ce soit.
+> console.error(new Date().toISOString(), req.url, erreur.message);
+@ README
+Le README est la porte d’entrée du projet : à quoi il sert, comment l’installer, le configurer et le lancer. Un nouveau venu doit réussir en le suivant.
+> ## Installation
+> npm install
+> cp .env.example .env
+> npm run dev
+@ Liste de contrôle
+Avant de livrer, vérifiez les fonctions principales, les messages d’erreur, l’affichage sur téléphone et l’absence de secrets dans le dépôt. Faites essayer par une autre personne.
+> [ ] ajouter, modifier, supprimer fonctionnent
+> [ ] formulaire vide refusé avec un message clair
+> [ ] aucun mot de passe dans le code
+? Donnez les commandes pour travailler sur une branche « contact » puis l’envoyer sur GitHub.
+= On crée la branche, on enregistre puis on pousse.
+> git switch -c contact
+> git add .
+> git commit -m "Ajoute le formulaire de contact"
+> git push -u origin contact
+? Le fichier .env a été envoyé sur GitHub. Que faire ?
+= Changer immédiatement les mots de passe qu’il contient, retirer le fichier du suivi et l’ajouter au fichier .gitignore.
+> git rm --cached .env
+? Le site publié affiche une erreur alors qu’il fonctionne sur votre poste. Par où commencer ?
+= Par les journaux du serveur, puis les variables d’environnement et l’adresse de la base configurées chez l’hébergeur.

@@ -1,0 +1,349 @@
+=== 1
+@ WITH
+La clause WITH donne un nom au résultat d’une requête pour l’utiliser juste après, comme une table. Une longue requête se lit alors comme une suite d’étapes.
+> WITH totaux AS (
+>   SELECT client_id, SUM(montant) AS total FROM ventes GROUP BY client_id
+> )
+> SELECT * FROM totaux WHERE total > 100000;
+@ CTE chaînées
+On définit plusieurs étapes à la suite, chacune pouvant lire les précédentes. Chaque étape se vérifie séparément.
+> WITH mois AS (SELECT date_trunc('month', date_vente) AS m, montant FROM ventes),
+>      totaux AS (SELECT m, SUM(montant) AS total FROM mois GROUP BY m)
+> SELECT * FROM totaux ORDER BY m;
+@ CTE récursive
+Elle part d’une ligne de départ puis se rappelle elle-même pour suivre des liens parent-enfant, comme un organigramme. Une condition doit mener à l’arrêt.
+> WITH RECURSIVE equipe AS (
+>   SELECT id, chef_id FROM employes WHERE id = 1
+>   UNION ALL
+>   SELECT e.id, e.chef_id FROM employes e JOIN equipe q ON e.chef_id = q.id
+> )
+> SELECT * FROM equipe;
+@ EXISTS / NOT EXISTS
+Ces tests répondent seulement à la question « existe-t-il au moins une ligne liée ? ». Ils ne multiplient pas les résultats, contrairement à une jointure.
+> SELECT nom FROM clients c
+> WHERE NOT EXISTS (SELECT 1 FROM ventes v WHERE v.client_id = c.id);
+@ OVER (PARTITION BY … ORDER BY …)
+Une fonction de fenêtre calcule sur un groupe de lignes sans les réunir : chaque ligne reste visible. La partition définit le groupe, le tri l’ordre à l’intérieur. Une fonction de fenêtre réduit-elle le nombre de lignes ? Non : chaque ligne reste dans le résultat.
+> SELECT ville, montant,
+>        AVG(montant) OVER (PARTITION BY ville) AS moyenne_ville
+> FROM ventes;
+@ ROW_NUMBER / RANK / DENSE_RANK
+Les trois numérotent les lignes. La première donne des numéros tous différents ; la deuxième les mêmes aux égalités puis saute des rangs ; la troisième sans sauter. Pour numéroter les lignes par groupe, on écrit ROW_NUMBER() OVER (PARTITION BY …).
+> montants 90, 90, 70
+> ROW_NUMBER → 1, 2, 3   RANK → 1, 1, 3   DENSE_RANK → 1, 1, 2
+@ LAG / LEAD
+Elles lisent la valeur de la ligne précédente ou suivante, par exemple pour calculer une évolution d’un mois sur l’autre. LAG lit la valeur d’une ligne précédente ; LEAD celle d’une ligne suivante.
+> SELECT mois, total,
+>        total - LAG(total) OVER (ORDER BY mois) AS ecart
+> FROM ventes_mensuelles;
+@ SUM() OVER
+Avec un tri dans la fenêtre, la somme s’accumule ligne après ligne et donne un cumul.
+> SELECT jour, montant,
+>        SUM(montant) OVER (ORDER BY jour) AS cumul
+> FROM ventes_jour;
+@ Cadre ROWS BETWEEN
+Le cadre limite les lignes prises autour de la ligne courante. On calcule ainsi une moyenne glissante qui lisse les variations.
+> AVG(montant) OVER (ORDER BY jour
+>   ROWS BETWEEN 6 PRECEDING AND CURRENT ROW) AS moyenne_7_jours
+@ NTILE
+Elle répartit les lignes triées en un nombre donné de groupes de taille voisine, par exemple les quarts des meilleurs clients.
+> SELECT client_id, NTILE(4) OVER (ORDER BY total DESC) AS quartile FROM totaux;
+@ date_trunc
+Elle ramène une date au début de la période choisie, ce qui permet de regrouper des événements par mois ou par semaine.
+> SELECT date_trunc('month', date_vente) AS mois, SUM(montant)
+> FROM ventes GROUP BY 1 ORDER BY 1;
+@ FILTER (WHERE …)
+Chaque calcul peut avoir sa propre condition, ce qui met plusieurs indicateurs côte à côte en une seule lecture.
+> SELECT COUNT(*) AS total,
+>        COUNT(*) FILTER (WHERE statut = 'annulée') AS annulees
+> FROM commandes;
+@ Cohorte
+Une cohorte réunit les clients arrivés au même moment, puis on suit leur activité dans le temps. On voit si les nouveaux restent mieux ou moins bien que les anciens.
+> WITH premiere AS (
+>   SELECT client_id, MIN(date_trunc('month', date_vente)) AS cohorte
+>   FROM ventes GROUP BY client_id
+> )
+@ EXPLAIN ANALYZE
+La commande exécute la requête et détaille chaque opération avec son temps. Elle montre où la base lit trop de lignes.
+> EXPLAIN ANALYZE SELECT * FROM ventes WHERE client_id = 42;
+> -- Seq Scan : toute la table est lue ; Index Scan : l’index est utilisé
+@ Index
+Un index permet de trouver des lignes sans parcourir la table. Créez-le sur les colonnes souvent filtrées ou utilisées dans les jointures.
+> CREATE INDEX ON ventes (client_id);
+@ Filtrer tôt
+Réduire les données avant les jointures et les regroupements évite de traiter des lignes qui seront jetées.
+> WITH recentes AS (SELECT * FROM ventes WHERE date_vente >= '2026-01-01')
+> SELECT … FROM recentes JOIN clients …
+? Affichez la meilleure vente de chaque ville.
+= On numérote dans chaque ville puis on garde le rang 1.
+> WITH r AS (
+>   SELECT *, ROW_NUMBER() OVER (PARTITION BY ville ORDER BY montant DESC) AS rang
+>   FROM ventes)
+> SELECT * FROM r WHERE rang = 1;
+? Calculez l’évolution en pourcentage du total mensuel.
+= LAG fournit le mois précédent ; NULLIF évite la division par zéro.
+> SELECT mois, 100.0 * (total - LAG(total) OVER (ORDER BY mois))
+>   / NULLIF(LAG(total) OVER (ORDER BY mois), 0) AS evolution
+> FROM ventes_mensuelles;
+? Pourquoi préférer NOT EXISTS à une jointure pour trouver les clients sans achat ?
+= Il exprime directement la question, ne crée pas de lignes en double et reste correct en présence de valeurs NULL.
+=== 2
+@ Fusionner les requêtes
+La fusion rapproche deux tables par une colonne commune. Le type choisi décide des lignes gardées : toutes celles de gauche, seulement les correspondances, ou seulement celles sans correspondance.
+> Fusionner Ventes et Produits sur produit_id, jointure externe gauche
+> jointure « anti gauche » : ventes dont le produit est inconnu
+@ Ajouter les requêtes
+L’ajout met des tables les unes sous les autres, par exemple un fichier par mois. Les colonnes de même nom sont alignées ; un nom différent crée une colonne à part.
+> Accueil → Ajouter des requêtes → Janvier, Février, Mars
+@ Dépivoter
+Un tableau avec une colonne par mois est difficile à analyser. Le dépivotage produit deux colonnes, le mois et la valeur, avec une ligne par observation.
+> Produit | Janv | Févr   →   Produit | Mois | Montant
+> Sélectionner Produit → Dépivoter les autres colonnes
+@ Pivoter
+L’opération inverse transforme les valeurs d’une colonne en colonnes distinctes, en agrégeant les montants.
+> Mois | Montant  →  une colonne Janv, une colonne Févr
+@ Remplir vers le bas
+Les exports de rapports ne répètent souvent le libellé qu’à la première ligne du groupe. Cette action le recopie dans les cellules vides en dessous.
+> Région : Centre, vide, vide  →  Centre, Centre, Centre
+@ Colonne conditionnelle
+Une fenêtre permet d’enchaîner des règles « si … alors … sinon » pour créer une catégorie sans écrire de formule.
+> si Montant ≥ 100000 alors « Grand » sinon « Courant »
+@ let … in
+Le langage M décrit la requête comme une suite d’étapes nommées dans le bloc let ; après in figure le résultat. L’éditeur avancé affiche ce code.
+> let
+>   Source = Csv.Document(File.Contents(Chemin)),
+>   Entetes = Table.PromoteHeaders(Source)
+> in
+>   Entetes
+@ Table.SelectRows
+Cette fonction conserve les lignes pour lesquelles la condition est vraie. Le mot each désigne la ligne examinée.
+> Table.SelectRows(Source, each [Montant] > 0)
+@ Table.AddColumn
+Elle ajoute une colonne calculée ligne par ligne, dont on précise le nom et le type.
+> Table.AddColumn(Source, "Total", each [Quantite] * [Prix], type number)
+@ try … otherwise
+Une conversion impossible provoque une erreur dans la cellule. Cette construction fournit une valeur de repli.
+> each try Number.From([Prix]) otherwise null
+@ Paramètres
+Un paramètre contient une valeur réglable, comme un dossier ou une date de début, utilisée par plusieurs requêtes. On la change à un seul endroit. Un paramètre permet de changer une valeur réutilisée sans toucher aux étapes.
+> Gérer les paramètres → Dossier = "C:\Donnees"
+@ Combiner un dossier
+Power Query liste les fichiers d’un dossier, applique à chacun la même transformation et empile les résultats. Un nouveau fichier est pris en compte à l’actualisation.
+> Obtenir les données → Dossier → Combiner et transformer
+@ Typage
+Le type d’une colonne détermine les calculs possibles. Pour des dates ou des décimales venues d’un autre pays, précisez les paramètres régionaux de la source.
+> « 03/04/2026 » : 3 avril en français, 4 mars en anglais des États-Unis
+> Type → Utiliser les paramètres régionaux
+@ Query folding
+Power Query peut traduire vos étapes en une requête exécutée par la base, ce qui évite de tout télécharger. Certaines transformations interrompent ce mécanisme : placez les filtres au début.
+> clic droit sur l’étape → Afficher la requête native
+@ Actualisation
+Pour des fichiers ou des bases situés dans votre réseau, le service en ligne a besoin d’une passerelle installée sur une machine qui reste allumée.
+> Service → Paramètres du jeu de données → Passerelle
+? Un fichier a les colonnes Produit, Janvier, Février, Mars. Comment obtenir une ligne par produit et par mois ?
+= Sélectionner Produit puis « Dépivoter les autres colonnes », et renommer les colonnes obtenues Mois et Montant.
+? Écrivez en M le filtre des montants supérieurs à 10000.
+= La condition s’écrit avec each.
+> Table.SelectRows(Source, each [Montant] > 10000)
+? Comment intégrer automatiquement les fichiers mensuels suivants ?
+= Combiner le dossier qui les reçoit : chaque actualisation lit tous les fichiers présents.
+=== 3
+@ Schéma en étoile
+Une table de faits au centre est entourée de dimensions décrivant le qui, le quoi et le quand. Les filtres suivent des chemins simples et les calculs restent prévisibles. Une table de dimension contient des attributs qui décrivent les faits.
+>        Produit
+> Client — Ventes — Calendrier
+>        Magasin
+@ Grain
+Le grain dit exactement ce que représente une ligne : une vente, une ligne de ticket ou un total quotidien. Mélanger les grains fausse les totaux.
+> grain choisi : une ligne par produit et par ticket
+@ Direction de filtrage
+Le filtre va normalement de la dimension vers les faits. Le filtrage dans les deux sens peut offrir plusieurs chemins et donner des résultats inattendus.
+> Produit → Ventes (unique)
+@ Relation inactive
+Une seule relation peut être active entre deux tables. Une seconde, comme la date de livraison, s’active le temps d’une mesure.
+> Livraisons = CALCULATE([Chiffre];
+>   USERELATIONSHIP(Ventes[DateLivraison]; Calendrier[Date]))
+@ Contexte de ligne
+Dans une colonne calculée ou une fonction qui parcourt une table, la formule voit les valeurs de la ligne en cours.
+> Marge = Ventes[Montant] - Ventes[Cout]
+@ Contexte de filtre
+La valeur d’une mesure dépend des filtres actifs : la ligne du tableau, les segments choisis et les filtres de page. La même mesure donne ainsi un résultat par ville.
+> [Chiffre] dans la ligne « Tana » → ventes filtrées sur Tana
+@ Transition de contexte
+Appelée dans un parcours de lignes, CALCULATE transforme la ligne courante en filtre. Une mesure utilisée dans une colonne calculée agit de même.
+> Total client = CALCULATE([Chiffre])    (colonne de la table Client)
+@ CALCULATE / FILTER
+La première modifie les filtres appliqués à une expression ; la seconde construit une table filtrée selon une condition plus complexe. CALCULATE évalue une expression sous un contexte de filtre modifié.
+> CALCULATE([Chiffre]; FILTER(Produit; Produit[Prix] > 10000))
+@ ALL / ALLSELECTED / REMOVEFILTERS
+Ces fonctions ignorent des filtres, pour comparer une valeur au total général ou au total de la sélection de l’utilisateur.
+> Part = DIVIDE([Chiffre]; CALCULATE([Chiffre]; REMOVEFILTERS(Produit)))
+> Part visible = DIVIDE([Chiffre]; CALCULATE([Chiffre]; ALLSELECTED(Produit)))
+@ SUMX / AVERAGEX
+Ces itérateurs calculent une expression pour chaque ligne d’une table puis additionnent ou font la moyenne des résultats.
+> Chiffre = SUMX(Ventes; Ventes[Quantite] * Ventes[Prix])
+@ RELATED
+Depuis la table de faits, elle va chercher une colonne dans une dimension liée, dans un contexte de ligne.
+> Cout total = SUMX(Ventes; Ventes[Quantite] * RELATED(Produit[CoutUnitaire]))
+@ SWITCH
+Elle compare une expression à plusieurs cas et évite des conditions imbriquées difficiles à lire.
+> Taille = SWITCH(TRUE();
+>   [Chiffre] >= 1000000; "Grand";
+>   [Chiffre] >= 100000; "Moyen"; "Petit")
+@ TOTALYTD
+Elle cumule une mesure depuis le début de l’année jusqu’à la date affichée. Le total repart de zéro au 1er janvier suivant.
+> Cumul = TOTALYTD([Chiffre]; Calendrier[Date])
+@ SAMEPERIODLASTYEAR
+Elle déplace la période affichée d’un an en arrière pour comparer à date égale, ce qui neutralise les effets de saison.
+> N-1 = CALCULATE([Chiffre]; SAMEPERIODLASTYEAR(Calendrier[Date]))
+@ DATEADD
+Elle décale la période d’un nombre de jours, de mois, de trimestres ou d’années, en arrière ou en avant.
+> Mois précédent = CALCULATE([Chiffre]; DATEADD(Calendrier[Date]; -1; MONTH))
+@ Mesures nommées clairement
+Un nom parlant, un format, une description et un dossier d’affichage rendent le modèle utilisable par d’autres.
+> « Marge % » dans le dossier Rentabilité, format pourcentage
+@ Analyseur de performances
+Cet outil chronomètre chaque visuel et montre la requête exécutée. On sait ainsi quoi optimiser au lieu de deviner.
+> Affichage → Analyseur de performances → Démarrer l’enregistrement
+? Écrivez l’évolution du chiffre par rapport à l’année précédente.
+= On calcule la valeur passée puis la variation relative.
+> Évolution =
+> VAR avant = CALCULATE([Chiffre]; SAMEPERIODLASTYEAR(Calendrier[Date]))
+> RETURN DIVIDE([Chiffre] - avant; avant)
+? Quelle différence entre SUM(Ventes[Montant]) et SUMX ?
+= SUM additionne une colonne existante ; SUMX évalue une expression ligne par ligne avant d’additionner.
+? Une table Ventes a une date de commande et une date de livraison. Comment analyser les deux ?
+= Garder la relation active sur la commande, créer une relation inactive sur la livraison et l’activer avec USERELATIONSHIP.
+=== 4
+@ Moyenne, médiane, mode
+La moyenne répartit le total également, la médiane est la valeur du milieu et le mode la valeur la plus fréquente. Leur écart renseigne sur la forme des données.
+> 2, 3, 3, 4, 18 → moyenne 6 ; médiane 3 ; mode 3
+@ Écart type, variance
+Ces mesures indiquent à quel point les valeurs s’éloignent de la moyenne. La variance est la moyenne des carrés des écarts ; l’écart type, sa racine, s’exprime dans la même unité que les données.
+> 10, 10, 10 → écart type 0
+> 0, 10, 20  → écart type important
+@ Quartiles, écart interquartile
+Les quartiles coupent les données triées en quatre parts égales. La différence entre le troisième et le premier décrit la dispersion de la moitié centrale, peu sensible aux extrêmes.
+> Q1 = 20, Q3 = 50 → écart interquartile 30
+@ Valeurs atypiques
+Une valeur très éloignée peut être une erreur de saisie ou un événement réel important. Vérifiez sa cause avant de la conserver, corriger ou isoler, et dites-le.
+> repère courant : au-delà de Q3 + 1,5 × écart interquartile
+@ Asymétrie
+Quand quelques grandes valeurs étirent la distribution à droite, la moyenne dépasse la médiane. La médiane décrit alors mieux le cas habituel.
+> revenus : moyenne supérieure à la médiane
+@ Corrélation
+Le coefficient indique si deux grandeurs varient ensemble de façon linéaire, de -1 à 1. Une relation en courbe peut donner une valeur proche de zéro ; regardez toujours le nuage de points. Devant deux variables corrélées, la seule conclusion est qu’elles varient ensemble, sans preuve de cause.
+> r = 0,9 : liées dans le même sens ; r = 0 : pas de lien linéaire
+@ Régression simple
+Elle ajuste une droite pour estimer une grandeur à partir d’une autre. La pente indique l’effet d’une unité de plus ; R² la part des variations expliquée.
+> ventes = 200 + 3 × publicité ; R² = 0,65
+@ Facteur de confusion
+Deux grandeurs peuvent varier ensemble à cause d’une troisième. Les ventes de glaces et les baignades augmentent toutes deux avec la chaleur.
+> glaces ↔ noyades : la température explique les deux
+@ Population / échantillon
+La population est l’ensemble qui vous intéresse ; l’échantillon la partie effectivement mesurée. Les conclusions ne valent que si la seconde ressemble à la première.
+> population : tous les clients ; échantillon : 400 interrogés
+@ Biais de sélection
+Si certaines personnes ont plus de chances d’être observées, le résultat est déformé, quelle que soit la taille de l’échantillon.
+> enquête en ligne seulement → les clients sans internet sont absents
+@ Intervalle de confiance
+Il donne une plage de valeurs compatibles avec les données, qui reflète l’incertitude due à l’échantillonnage.
+> panier moyen : 24 000 Ar, intervalle à 95 % de 22 500 à 25 500
+@ Taille d'échantillon
+Plus l’échantillon est grand, plus l’intervalle se resserre, mais lentement : il faut quatre fois plus d’observations pour diviser la marge par deux.
+> 100 réponses → marge d’environ ±10 points ; 400 → ±5 points
+@ Hypothèse nulle
+On part de l’idée qu’il n’y a aucun effet, puis on regarde si les données permettent raisonnablement de la rejeter.
+> hypothèse nulle : les deux pages convertissent autant
+@ Valeur p
+C’est la probabilité d’observer un écart au moins aussi grand si l’hypothèse nulle était vraie. Elle ne dit ni la taille de l’effet ni la probabilité que l’hypothèse soit vraie.
+> p = 0,03 : un tel écart serait rare sans effet réel
+@ Erreurs de type I et II
+La première consiste à annoncer un effet qui n’existe pas ; la seconde à manquer un effet réel. Réduire l’une augmente l’autre, sauf à collecter plus de données.
+> type I : faux positif ; type II : faux négatif
+@ Test A/B
+Les visiteurs sont répartis au hasard entre deux versions pendant une durée prévue à l’avance. Arrêter dès que le résultat plaît conduit à de fausses découvertes.
+> 50 % page A, 50 % page B, pendant deux semaines complètes
+? Les salaires d’une équipe sont 400, 420, 450, 480 et 3000. Quel résumé du centre choisir ?
+= La médiane, 450 : la moyenne, 950, est tirée par une seule valeur très élevée.
+? Les magasins avec plus de vendeurs vendent plus. Peut-on conclure qu’embaucher augmente les ventes ?
+= Non : la taille ou l’emplacement du magasin peut expliquer les deux. Il faut en tenir compte ou expérimenter.
+? Un test donne p = 0,40. Que conclure ?
+= Les données ne permettent pas d’affirmer une différence ; cela ne prouve pas qu’il n’y en a aucune.
+=== 5
+@ Comparer
+Pour comparer des catégories, des barres triées de la plus grande à la plus petite se lisent immédiatement. Les barres horizontales laissent de la place aux longs libellés. Le visuel qui compare des catégories est un graphique en barres.
+> ventes par produit → barres horizontales triées
+@ Évolution
+Le temps se lit de gauche à droite sur une courbe, qui montre la tendance et les saisons. Limitez le nombre de courbes superposées.
+> ventes hebdomadaires sur un an → courbe
+@ Répartition
+Des barres empilées à cent pour cent comparent la composition de plusieurs groupes de tailles différentes.
+> part des modes de paiement par ville
+@ Relation
+Un nuage de points montre si deux grandeurs évoluent ensemble et fait ressortir les cas isolés.
+> surface du magasin (horizontal) et chiffre (vertical)
+@ Valeur clé
+Une carte affiche en grand le chiffre à retenir, accompagné de son écart avec l’objectif ou la période précédente.
+> 12,4 M Ar   ▲ 6 % sur un an
+@ Hiérarchie
+Le regard commence en haut à gauche : placez-y les indicateurs principaux, puis les détails qui les expliquent.
+> haut : chiffres clés ; milieu : tendances ; bas : détail
+@ Couleur
+La couleur attire l’attention : réservez la plus vive à ce qui porte le message et gardez le reste neutre. La même couleur désigne la même chose sur tout le rapport.
+> Toamasina en orange, les autres villes en gris
+@ Accessibilité
+Certaines personnes distinguent mal les couleurs. Ajoutez des libellés ou des formes, assurez un fort contraste et décrivez les visuels par un texte de remplacement.
+> hausse ▲ et baisse ▼ en plus du vert et du rouge
+@ Espaces de travail
+Un espace de travail réunit rapports et données d’une équipe. Les rôles définissent qui administre, publie, modifie ou seulement consulte.
+> Administrateur > Membre > Contributeur > Lecteur
+@ Sécurité au niveau des lignes
+Des rôles filtrent les données selon l’utilisateur : chacun ouvre le même rapport mais ne voit que son périmètre. Elle limite les données visibles selon l’utilisateur.
+> filtre du rôle : Vendeur[Email] = USERPRINCIPALNAME()
+@ Application
+Une application regroupe les rapports validés et les distribue à de nombreux lecteurs, sans leur ouvrir l’espace de travail.
+> Espace de travail → Créer une application → choisir l’audience
+@ Certification
+Un label signale les jeux de données contrôlés, pour que les utilisateurs partent d’une source fiable au lieu d’en recréer une.
+> jeu de données « Ventes » : certifié, responsable désigné
+@ Abonnements et alertes
+Un abonnement envoie le rapport par e-mail à date fixe ; une alerte prévient quand un chiffre franchit un seuil.
+> alerte : stock de riz inférieur à 200 sacs
+? Quel visuel pour montrer l’évolution mensuelle du chiffre de trois villes ?
+= Une courbe à trois lignes de couleurs distinctes, avec des libellés en bout de ligne.
+? Chaque responsable ne doit voir que sa région. Quelle fonctionnalité utiliser ?
+= La sécurité au niveau des lignes, avec un rôle filtrant la région selon l’adresse de la personne connectée.
+? Pourquoi ne pas signaler un recul seulement par la couleur rouge ?
+= Les personnes daltoniennes ou une impression en noir et blanc perdraient l’information ; ajoutez une flèche et la valeur.
+=== 6
+@ Question et décision
+Commencez par la décision qui attend l’analyse et ce qui changerait selon la réponse. Si rien ne change, l’analyse n’est pas utile.
+> « Faut-il ouvrir un second point de vente à Antsirabe ? »
+@ Indicateurs
+Chaque indicateur reçoit une définition écrite, sa formule et sa source, validées avec le demandeur avant de construire. On documente les mesures pour que chacun les comprenne de la même façon.
+> client actif : au moins un achat dans les 90 derniers jours
+@ Modèle
+Organisez les données en étoile avec un calendrier, et documentez les mesures. Un bon modèle rend les rapports simples.
+> Ventes + Produit, Client, Magasin, Calendrier
+@ Contrôles
+Comparez les totaux du rapport à ceux de la source avant toute diffusion. Un seul écart découvert par le public ruine la confiance. Pour vérifier un indicateur, il faut le comparer à la source.
+> total caisse = total du rapport, mois par mois
+@ Performance
+Retirez les colonnes et les détails inutiles : le fichier est plus petit et les visuels plus rapides.
+> supprimer commentaires libres et identifiants techniques non utilisés
+@ Rapport
+La première page répond à la question en un coup d’œil ; les suivantes permettent de creuser par axe.
+> page 1 : synthèse ; page 2 : par ville ; page 3 : par produit
+@ Recommandations
+Une recommandation précise qui fait quoi et avant quand, et comment on saura que cela a marché.
+> relancer l’offre café à Toamasina — responsable commercial — avant le 15 janvier
+@ Limites
+Dites ce que les données ne couvrent pas et les hypothèses faites, pour que la décision soit prise en connaissance de cause.
+> hypothèse : les prix restent stables ; manque : ventes au comptant non saisies
+? Rédigez la définition d’un « panier moyen » sans ambiguïté.
+= Chiffre d’affaires des commandes payées de la période divisé par leur nombre, hors frais de livraison et commandes annulées.
+? Le total de votre rapport diffère de celui de la comptabilité. Que faire avant de présenter ?
+= Chercher l’origine de l’écart : période, annulations, doublons, taxes ; corriger ou l’expliquer par écrit.
+? Transformez « il faudrait vendre plus de café » en recommandation.
+= Action, responsable et échéance : « Hery lance la promotion café dans trois magasins avant le 1er mars ; objectif +10 % en deux mois ».

@@ -1,0 +1,250 @@
+=== 1
+@ read_csv, head, shape, info
+On charge le fichier puis on regarde les premières lignes, la taille du tableau, les types et les valeurs présentes.
+> df = pd.read_csv("clients.csv")
+> df.head() ; df.shape ; df.info()
+@ describe, value_counts
+La première résume les colonnes numériques ; la seconde compte les valeurs d’une catégorie et révèle les fautes de saisie.
+> df.describe()
+> df["ville"].value_counts()
+@ dtypes, astype
+Les types déterminent les calculs possibles. On convertit une colonne mal lue après avoir vérifié son contenu.
+> df.dtypes
+> df["code"] = df["code"].astype(str)
+> df["prix"] = pd.to_numeric(df["prix"], errors="coerce")
+@ Manquants
+On compte les valeurs absentes puis on choisit : supprimer, ou remplacer par la médiane ou la valeur la plus fréquente, calculée sur les données d’entraînement. L’écriture isna().mean() montre la part de valeurs manquantes par colonne.
+> df.isna().mean()
+> df["age"] = df["age"].fillna(df["age"].median())
+@ Doublons
+Les lignes répétées donnent trop de poids à certains cas et peuvent se retrouver à la fois dans l’entraînement et le test.
+> df.duplicated().sum()
+> df = df.drop_duplicates(subset="client_id")
+@ Atypiques
+Les quartiles et la boîte à moustaches signalent les valeurs éloignées. Vérifiez s’il s’agit d’erreurs avant de les modifier.
+> q1, q3 = df.montant.quantile([0.25, 0.75])
+> limite = q3 + 1.5 * (q3 - q1)
+@ Histogramme, boîte
+L’histogramme montre la forme d’une distribution ; la boîte à moustaches résume son centre, son étendue et ses extrêmes.
+> sns.histplot(df.montant, bins=30)
+> sns.boxplot(data=df, x="ville", y="montant")
+@ Nuage de points
+Il montre la relation entre deux variables, sa forme et les cas isolés. Une couleur peut ajouter une troisième information.
+> sns.scatterplot(data=df, x="surface", y="prix", hue="quartier")
+@ Matrice de corrélation
+Elle présente les liens linéaires entre variables numériques et signale celles qui disent presque la même chose.
+> sns.heatmap(df.corr(numeric_only=True), annot=True, vmin=-1, vmax=1)
+@ Catégories
+Les modèles attendent des nombres. Le codage one-hot crée une colonne par valeur ; le codage ordinal respecte un ordre naturel.
+> pd.get_dummies(df, columns=["ville"])
+> niveaux = {"faible": 0, "moyen": 1, "fort": 2}
+@ Dates
+Une date brute est peu exploitable ; on en tire le mois, le jour de la semaine ou l’ancienneté.
+> df["jour"] = df.date.dt.dayofweek
+> df["anciennete"] = (reference - df.inscription).dt.days
+@ Mise à l'échelle
+Standardiser centre les variables avec un écart type égal à un ; normaliser les ramène entre zéro et un. Les méthodes fondées sur des distances en dépendent.
+> StandardScaler().fit(X_train)     # apprendre sur l’entraînement seulement
+? Une colonne prix contient « 12 000 Ar » en texte. Comment la rendre numérique ?
+= Retirer l’unité et les espaces puis convertir en signalant les échecs.
+> df.prix = pd.to_numeric(df.prix.str.replace(r"[^0-9]", "", regex=True), errors="coerce")
+? Pourquoi calculer la médiane de remplacement sur l’entraînement seulement ?
+= Utiliser le test ferait passer de l’information dans le modèle et fausserait l’évaluation.
+? Quel codage pour une taille « S, M, L » ?
+= Un codage ordinal, qui garde l’ordre ; un one-hot convient aux catégories sans ordre.
+=== 2
+@ Linéaire
+La prédiction est une somme des variables pondérées par des coefficients, plus une constante. Simple et interprétable, elle sert souvent de point de départ.
+> prix = 20 + 3,5 × surface − 0,8 × distance
+@ Polynomiale
+On ajoute des puissances ou des produits de variables pour suivre une courbe. Un degré trop élevé colle au bruit.
+> make_pipeline(PolynomialFeatures(2), LinearRegression())
+@ Arbres et forêts
+Un arbre pose des questions successives ; une forêt moyenne de nombreux arbres. Ils captent les relations non linéaires sans mise à l’échelle.
+> RandomForestRegressor(n_estimators=300, random_state=0)
+@ Ridge (L2)
+Elle pénalise les grands coefficients et les réduit, ce qui stabilise le modèle quand les variables sont liées. Le rôle de la régularisation est de limiter des coefficients excessifs.
+> Ridge(alpha=1.0)
+@ Lasso (L1)
+Elle peut annuler complètement des coefficients et sélectionne ainsi des variables.
+> Lasso(alpha=0.1)   # modele.coef_ contient des zéros
+@ alpha
+Ce réglage fixe la force de la pénalité : à zéro on retrouve la régression ordinaire, trop fort le modèle devient trop simple. On le choisit par validation.
+> RidgeCV(alphas=[0.1, 1, 10, 100])
+@ MAE, RMSE
+La première est l’erreur moyenne dans l’unité de la cible ; la seconde pénalise davantage les grandes erreurs.
+> mean_absolute_error(y_test, prevu)
+> root_mean_squared_error(y_test, prevu)
+@ R²
+Il indique la part des variations expliquée par rapport à la prédiction de la moyenne. Il peut être négatif sur le test si le modèle fait pire.
+> r2_score(y_test, prevu)    # 1 parfait ; 0 comme la moyenne
+@ Résidus
+Les écarts entre réel et prévu doivent paraître aléatoires. Un motif indique que le modèle a manqué une relation.
+> residus = y_test - prevu
+> sns.scatterplot(x=prevu, y=residus)
+@ Référence
+Prédire toujours la moyenne donne le niveau minimal à dépasser. Un modèle qui ne fait pas mieux n’apporte rien.
+> DummyRegressor(strategy="mean").fit(X_train, y_train)
+@ fit, predict, score
+Tous les modèles apprennent, prédisent et s’évaluent avec les mêmes méthodes, ce qui facilite les comparaisons.
+> modele.fit(X_train, y_train)
+> prevu = modele.predict(X_test)
+> modele.score(X_test, y_test)
+@ train_test_split
+On sépare les données avant tout apprentissage, avec une graine fixe pour retrouver le même découpage.
+> X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=0)
+? Un modèle obtient R² de 0,95 à l’entraînement et 0,40 au test. Diagnostic et action ?
+= Surapprentissage : simplifier, régulariser ou ajouter des données.
+? Réels 100 et 200, prévus 110 et 170 : calculez la MAE.
+= (10 + 30) / 2 = 20.
+? Pourquoi comparer à une prédiction par la moyenne ?
+= Pour vérifier que le modèle apporte réellement quelque chose.
+=== 3
+@ Régression logistique
+Elle estime la probabilité d’appartenir à une classe. Rapide et lisible, c’est une excellente référence.
+> LogisticRegression(max_iter=1000).fit(X_train, y_train)
+@ k plus proches voisins
+On classe un cas selon la majorité des exemples les plus ressemblants. La mise à l’échelle est indispensable.
+> KNeighborsClassifier(n_neighbors=7)
+@ Arbre, forêt, boosting
+Un arbre est lisible mais instable ; la forêt le stabilise ; le boosting corrige successivement les erreurs et réussit très bien sur des données en tableau.
+> HistGradientBoostingClassifier(learning_rate=0.1)
+@ SVM
+Cette méthode cherche la frontière qui sépare les classes avec la plus grande marge, éventuellement courbe grâce à un noyau.
+> SVC(kernel="rbf", C=1.0, probability=True)
+@ Matrice de confusion
+Elle croise la réalité et la prédiction et détaille les quatre cas possibles. Toutes les autres mesures de classification en découlent.
+> confusion_matrix(y_test, prevu)
+> [[vrais négatifs, faux positifs],
+>  [faux négatifs , vrais positifs]]
+@ Précision, rappel, F1
+La précision dit quelle part des alertes est justifiée, le rappel quelle part des cas réels est trouvée ; le F1 les combine. Le rappel mesure la part des positifs retrouvés.
+> précision = VP / (VP + FP)
+> rappel = VP / (VP + FN)
+> F1 = 2 × P × R / (P + R)
+@ ROC AUC, PR AUC
+Ces aires mesurent la qualité du classement des cas par le score, tous seuils confondus. La seconde est plus parlante quand la classe recherchée est rare.
+> roc_auc_score(y_test, proba)
+> average_precision_score(y_test, proba)
+@ Seuil
+La limite de 0,5 n’a rien d’obligatoire. On la choisit selon le coût d’un oubli par rapport à une fausse alerte.
+> alerte = proba >= 0.25        # on préfère moins d’oublis
+@ Stratifier
+Le découpage conserve la proportion des classes dans chaque partie, surtout quand l’une est rare.
+> train_test_split(X, y, stratify=y, random_state=0)
+@ class_weight
+On donne plus de poids aux erreurs sur la classe rare pendant l’apprentissage. C’est souvent la première solution à essayer.
+> LogisticRegression(class_weight="balanced")
+@ Rééchantillonner
+Ajouter ou retirer des exemples équilibre les classes, uniquement dans les données d’entraînement : le test doit rester représentatif.
+> SMOTE ou sous-échantillonnage appliqué après la séparation
+? Matrice : 30 vrais positifs, 10 faux positifs, 20 faux négatifs. Précision et rappel ?
+= Précision 30/40 = 75 % ; rappel 30/50 = 60 %.
+? Pour dépister une maladie grave, quelle mesure privilégier ?
+= Le rappel, pour manquer le moins de malades possible, en acceptant davantage de fausses alertes.
+? Pourquoi 99 % d’exactitude peut-il être mauvais ?
+= Si 99 % des cas sont négatifs, répondre toujours « non » atteint ce score sans détecter aucun positif.
+=== 4
+@ K plis
+Les données sont coupées en K parts ; chacune sert à son tour de validation. La moyenne et l’écart des scores donnent une estimation plus fiable.
+> scores = cross_val_score(modele, X, y, cv=5)
+> scores.mean(), scores.std()
+@ Stratifié, groupé, temporel
+Le découpage doit imiter l’usage réel : garder les proportions, ne pas séparer les lignes d’une même personne, ou toujours prédire le futur.
+> StratifiedKFold(5) · GroupKFold(5) · TimeSeriesSplit(5)
+@ Jeu de test final
+Mis de côté dès le début, il sert une seule fois, à la fin, pour annoncer la performance.
+> choisir et régler en validation croisée, puis mesurer une fois sur le test
+@ Pipeline
+Elle enchaîne la préparation et le modèle : chaque pli apprend la préparation sur ses seules données, sans fuite. Un pipeline permet de préparer chaque découpage sans fuite : la normalisation s’ajuste sur les seules données d’entraînement.
+> Pipeline([("echelle", StandardScaler()), ("modele", LogisticRegression())])
+@ ColumnTransformer
+Il applique un traitement différent aux colonnes numériques et catégorielles. Il s’insère comme première étape du pipeline.
+> ColumnTransformer([
+>   ("num", SimpleImputer(strategy="median"), numeriques),
+>   ("cat", OneHotEncoder(handle_unknown="ignore"), categories)])
+@ GridSearchCV / RandomizedSearchCV
+La première essaie toutes les combinaisons d’une grille ; la seconde tire des combinaisons au hasard, efficace quand les réglages sont nombreux.
+> GridSearchCV(pipeline, {"modele__C": [0.1, 1, 10]}, cv=5, scoring="f1")
+@ Validation imbriquée
+Une boucle choisit les réglages à l’intérieur d’une boucle qui évalue, pour ne pas annoncer un score optimiste.
+> cross_val_score(GridSearchCV(…, cv=3), X, y, cv=5)
+@ Courbes d'apprentissage
+Elles montrent les scores selon la quantité de données : si la validation progresse encore, en collecter davantage aidera.
+> learning_curve(modele, X, y, train_sizes=[0.2, 0.5, 1.0], cv=5)
+@ Biais / variance
+Un modèle trop simple échoue partout ; un modèle trop souple réussit à l’entraînement et échoue ailleurs. On parle de surapprentissage quand le modèle retient les données d’entraînement et généralise mal.
+> deux scores faibles : biais ; grand écart : variance
+@ Fuite
+Une information indisponible au moment de prédire, ou liée à la réponse, produit des résultats trop beaux. Une fuite de données est par exemple une information du test utilisée à l’entraînement.
+> variable « date_de_résiliation » pour prédire la résiliation
+? Pourquoi placer la mise à l’échelle dans le pipeline ?
+= Elle est ainsi apprise sur la seule partie d’entraînement de chaque pli, sans fuite.
+? Un client apparaît sur dix lignes. Quel découpage ?
+= Un découpage groupé par client, pour qu’il ne soit pas à la fois dans l’entraînement et la validation.
+? Entraînement 0,99 et validation 0,70 : que proposer ?
+= Réduire la complexité, régulariser, ou ajouter des données.
+=== 5
+@ Coefficients
+Dans un modèle linéaire, ils indiquent le sens et l’ampleur de l’effet d’une variable, les autres restant fixes. Comparez-les après mise à l’échelle.
+> coefficient positif : la probabilité augmente avec la variable
+@ Importance par permutation
+On mélange les valeurs d’une variable et l’on mesure la perte de performance : plus elle est grande, plus la variable compte pour ce modèle. Une variable importante est-elle une cause ? Pas forcément.
+> permutation_importance(modele, X_test, y_test, n_repeats=10, random_state=0)
+@ Dépendance partielle
+La courbe montre comment la prédiction moyenne change quand on fait varier une variable.
+> PartialDependenceDisplay.from_estimator(modele, X, ["age"])
+@ SHAP
+Cette méthode répartit une prédiction entre les contributions de chaque variable, pour expliquer un cas individuel. Elle explique le modèle, pas la réalité.
+> valeurs = shap.TreeExplainer(modele)(X_test)
+> shap.plots.waterfall(valeurs[0])
+@ Équité
+On compare les performances et les décisions entre groupes de personnes pour repérer un désavantage. Un biais se détecte en comparant les erreurs par groupe : comparer les erreurs par groupe est le premier contrôle.
+> rappel groupe A 80 %, groupe B 55 % → écart à examiner
+@ Variables sensibles et proxys
+Retirer une information sensible ne suffit pas : d’autres variables, comme le quartier, peuvent la remplacer indirectement.
+> vérifier si les variables permettent de deviner l’attribut retiré
+@ Limites
+Précisez la population, la période et les conditions pour lesquelles le modèle a été évalué.
+> « valable pour les clients particuliers de 2025 »
+@ Mots simples
+Expliquez ce que le modèle prédit, à quel point il se trompe et ce qu’il ne doit pas servir à décider.
+> « Sur 10 clients signalés, 6 partent réellement. »
+? Une variable devient très importante : prouve-t-elle une cause ?
+= Non : elle aide le modèle à prédire, sans établir qu’agir sur elle changerait le résultat.
+? Comment vérifier l’équité d’un modèle de sélection ?
+= Comparer précision, rappel et taux de sélection par groupe et examiner les écarts.
+? Reformulez « AUC de 0,82 » en phrase simple.
+= « Entre un client qui partira et un qui restera, le modèle donne le score le plus élevé au bon dans environ 82 % des cas. »
+=== 6
+@ Notebook reproductible
+Le carnet s’exécute de bout en bout avec les mêmes résultats : graine fixée et versions notées. Une graine aléatoire fixée garantit des résultats reproductibles.
+> RANDOM_STATE = 42
+> pip freeze > requirements.txt
+@ Référence et modèles
+Un tableau compare la référence et les modèles essayés avec la même validation. Les gains sont ainsi visibles et comparables.
+> modèle        F1 moyen   écart
+> référence     0,00       0,00
+> logistique    0,61       0,03
+> forêt         0,68       0,04
+@ Évaluation finale
+Le modèle retenu est mesuré une seule fois sur les données mises de côté, et ce chiffre est annoncé tel quel. Le jeu de test s’utilise une fois, à la fin.
+> test : précision 0,70 ; rappel 0,64
+@ Synthèse
+Une page résume le problème, la solution, la performance, le bénéfice attendu et la recommandation.
+> besoin · résultat · décision proposée · prochaines étapes
+@ Limites
+Indiquez les cas où le modèle ne s’applique pas et ce qui pourrait le faire vieillir.
+> nouveaux produits non représentés dans les données
+@ Interprétation
+Présentez les variables qui pèsent le plus et les écarts observés entre groupes.
+> ancienneté et fréquence d’achat dominent la prédiction
+@ Reproduction
+Des instructions permettent à une autre personne d’installer et de relancer le travail.
+> python -m venv .venv && pip install -r requirements.txt && jupyter nbconvert --execute rapport.ipynb
+? Quelles lignes mettre dans le tableau comparatif ?
+= La référence naïve, un modèle simple et un ou deux modèles plus riches, évalués de la même manière avec moyenne et écart.
+? Le score de test est un peu inférieur à la validation. Peut-on régler encore puis réévaluer sur le test ?
+= Non : le test ne serait plus indépendant. On annonce le résultat et ses limites.
+? Que fournir pour que le travail soit relancé ailleurs ?
+= Le carnet, les versions des bibliothèques, la graine, l’origine des données et les commandes.

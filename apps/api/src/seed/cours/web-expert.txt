@@ -1,0 +1,219 @@
+=== 1
+@ Monolithe modulaire
+Une seule application déployée, découpée en modules qui ne se parlent que par des interfaces définies. On garde la simplicité d’exploitation tout en préparant une éventuelle séparation. Il est préférable quand l’équipe est réduite et le domaine encore mouvant.
+> boutique/
+>   catalogue/   (interface publique : catalogue.api)
+>   commandes/
+>   paiement/
+@ Microservices
+Chaque service est développé et déployé séparément. On gagne en autonomie des équipes, mais on ajoute des pannes réseau, de la supervision et de la cohérence à gérer. Le coût qu’ils ajoutent est la communication réseau et l’exploitation.
+> service catalogue ⇄ réseau ⇄ service commandes
+@ Hexagonale
+Les règles métier sont au centre et ne connaissent ni la base ni le web. Elles définissent des ports ; des adaptateurs branchent les techniques réelles ou des doublures de test.
+> interface DepotCommandes { enregistrer(c: Commande): Promise<void> }
+> class DepotPostgres implements DepotCommandes { … }
+@ Événementielle
+Un composant annonce un fait passé et d’autres réagissent sans que l’émetteur les connaisse. Les composants sont moins liés, mais le déroulement est plus difficile à suivre.
+> CommandePayee → préparer le colis, envoyer le reçu, mettre à jour les statistiques
+@ Domaine métier
+On découpe selon le vocabulaire et les règles du métier. Dans un contexte délimité, un mot a un seul sens ; « produit » n’a pas les mêmes champs au catalogue et à la livraison.
+> Catalogue : produit = nom, photos, prix
+> Livraison : produit = poids, dimensions
+@ Couplage et cohésion
+Un module cohérent rassemble ce qui change ensemble. Un couplage faible permet de modifier un module sans toucher aux autres.
+> mauvais signe : une évolution oblige à modifier cinq services à la fois
+@ Données
+Chaque service est seul à écrire ses tables et les expose par son interface. Une base partagée recrée un couplage invisible et bloque les évolutions.
+> commandes → appelle l’API du catalogue, ne lit pas sa base
+@ Attributs de qualité
+Une architecture se juge sur des exigences chiffrées : rapidité, continuité de service, capacité à grandir, sécurité et prix. Sans chiffres, on ne peut pas comparer les options.
+> disponibilité 99,9 % ; réponse p95 < 300 ms ; budget 800 000 Ar par mois
+@ Compromis
+Améliorer un attribut en dégrade souvent un autre. Écrivez ce que vous gagnez, ce que vous perdez et pourquoi ce choix convient aujourd’hui.
+> Ajouter un cache : plus rapide, mais données parfois anciennes pendant 60 s
+? Une équipe de trois personnes démarre une boutique. Quel style choisir et pourquoi ?
+= Un monolithe modulaire : un seul déploiement, peu d’exploitation, et des frontières nettes qui permettront d’extraire un service plus tard.
+? Deux services écrivent dans la même table. Quel problème et quelle correction ?
+= Ils sont couplés sans contrat. Désigner un propriétaire de la table et faire passer l’autre par son interface ou ses événements.
+? Rédigez un compromis pour l’ajout d’un second serveur.
+= Gain : continuité de service si l’un tombe. Coût : prix doublé et sessions à sortir de la mémoire du serveur.
+=== 2
+@ REST, gRPC
+L’appelant envoie une demande et attend la réponse. REST utilise HTTP et JSON, simple et universel ; gRPC utilise un contrat binaire, plus compact et rapide entre services.
+> GET /stocks/RIZ → { "quantite": 120 }
+> rpc LireStock(Reference) returns (Stock);
+@ Contrats
+Un service ne doit pas casser ceux qui l’utilisent. Ajoutez des champs facultatifs, ne changez pas le sens d’un champ et testez le contrat à chaque modification.
+> ajout d’un champ « devise » : compatible
+> renommer « prix » en « montant » : incompatible
+@ Files et journaux
+L’émetteur dépose un message et continue ; le destinataire le traite quand il peut. Une file distribue les tâches, un journal conserve les événements que plusieurs lecteurs peuvent relire.
+> file (RabbitMQ)  : une tâche → un travailleur
+> journal (Kafka)  : un événement → plusieurs groupes de lecteurs
+@ Au moins une fois
+La plupart des systèmes garantissent la livraison, quitte à livrer deux fois après une coupure. Le destinataire doit donc supporter les doublons.
+> message traité, accusé perdu → le message revient
+@ Idempotence
+Traiter deux fois le même message ne doit avoir qu’un effet. On enregistre sa clé unique et l’on ignore les répétitions, dans la même transaction que l’effet. Elle est nécessaire parce qu’un message peut être livré plusieurs fois.
+> INSERT INTO messages_traites(id) VALUES ($1) ON CONFLICT DO NOTHING;
+> -- si aucune ligne ajoutée : déjà traité
+@ Outbox
+Écrire en base puis publier un message peut échouer entre les deux. On écrit le message dans une table, dans la même transaction que la donnée ; un relais le publie ensuite. Ce modèle permet d’écrire la donnée et l’événement ensemble.
+> BEGIN;
+> INSERT INTO commandes …;
+> INSERT INTO outbox(evenement) VALUES ('CommandeCreee');
+> COMMIT;
+@ Saga
+Une opération répartie sur plusieurs services s’exécute étape par étape. Si une étape échoue, des actions de compensation annulent les précédentes.
+> réserver le stock → débiter → expédier
+> échec du débit → libérer le stock
+@ CAP
+Quand le réseau se coupe entre deux copies des données, il faut choisir : refuser des demandes pour rester exact, ou continuer à répondre avec des valeurs peut-être différentes.
+> paiement : cohérence      fil d’actualité : disponibilité
+@ À terme
+Les copies reçoivent les changements avec un léger retard et finissent par être identiques. L’interface doit tolérer ce délai, par exemple en montrant immédiatement sa propre écriture. Avec la cohérence à terme, les copies convergent après un délai.
+@ CQRS
+Les écritures et les lectures utilisent des modèles distincts. La lecture peut être préparée pour être rapide, au prix d’une synchronisation à maintenir.
+> écriture : tables normalisées
+> lecture  : vue « tableau de bord » mise à jour par les événements
+? Un paiement est débité deux fois après une reprise. Quelle protection manquait ?
+= L’idempotence : une clé de paiement enregistrée de façon unique empêche d’appliquer deux fois la même demande.
+? La commande est enregistrée mais l’événement n’est jamais publié. Quel schéma corrige cela ?
+= L’outbox : l’événement est écrit dans la même transaction puis publié par un relais qui réessaie.
+? Décrivez la compensation si l’expédition échoue après le débit.
+= Rembourser le paiement puis remettre le stock réservé, et prévenir le client.
+=== 3
+@ Horizontal / vertical
+Agrandir une machine est simple mais limité et laisse un point de panne unique. Ajouter des machines permet de grandir davantage et de continuer si l’une tombe.
+> vertical   : 4 → 16 processeurs
+> horizontal : 2 → 8 instances
+@ Sans état
+Une instance sans état ne garde rien d’indispensable en mémoire : sessions et fichiers sont dans des services partagés. N’importe quelle instance peut alors répondre.
+> sessions → Redis ; fichiers → stockage d’objets
+@ Réplicas et partitionnement
+Les réplicas sont des copies qui absorbent les lectures. Le partitionnement répartit les données entre plusieurs bases selon une clé, pour répartir aussi les écritures.
+> lectures → réplicas ; client 1–1000 → base A, 1001–2000 → base B
+@ Équilibrage
+Un répartiteur distribue les requêtes entre les instances et écarte celles qui ne répondent plus au contrôle de santé.
+> upstream api { least_conn; server api1:3000; server api2:3000; }
+@ Délais, reprises, temporisation
+Tout appel a un délai maximal. On réessaie en attendant de plus en plus longtemps, avec une part de hasard pour que les clients ne reviennent pas tous au même instant. Espacer les reprises évite d’aggraver la surcharge : ne pas aggraver la surcharge est leur but.
+> attente = base * 2 ** essai + aléatoire(0, 100) ms
+> maximum 3 essais, uniquement pour les opérations idempotentes
+@ Disjoncteur et cloisonnement
+Après plusieurs échecs, le disjoncteur cesse d’appeler le service en panne pendant un moment. Le cloisonnement réserve des ressources séparées pour qu’un problème n’épuise pas tout. Face à un service en panne, il suspend les appels vers un service défaillant : cesser d’appeler un service défaillant lui laisse le temps de se rétablir.
+> fermé → trop d’échecs → ouvert (réponse immédiate) → essai → fermé
+@ Contre-pression
+Quand un service est saturé, il ralentit ou refuse les nouvelles demandes au lieu d’accumuler une file sans fin qui finirait par l’abattre.
+> 429 Too Many Requests
+> Retry-After: 5
+@ Dégradation maîtrisée
+Si une fonction secondaire tombe, le reste continue. On masque les recommandations ou on sert une donnée en cache, mais le paiement reste possible.
+> recommandations indisponibles → afficher les meilleures ventes
+@ Tests de charge
+On simule des utilisateurs pour trouver la limite avant eux. La montée mesure la capacité, l’endurance révèle les fuites et le pic vérifie la réaction à une arrivée brutale.
+> k6 run --vus 200 --duration 10m charge.js
+@ Chaos
+On provoque volontairement une panne, dans un cadre maîtrisé, pour vérifier que les protections fonctionnent réellement.
+> arrêter une instance en pleine charge → le service doit continuer
+? Une application garde les paniers en mémoire. Que se passe-t-il avec trois instances ?
+= Le panier disparaît quand la requête suivante arrive ailleurs. Il faut le placer dans un stockage partagé pour rendre les instances sans état.
+? Un fournisseur lent bloque toutes les requêtes. Quelles protections appliquer ?
+= Un délai maximal, un disjoncteur et un nombre limité d’appels simultanés vers lui, avec une réponse de repli.
+? Pourquoi ajouter du hasard au délai entre deux essais ?
+= Pour étaler les reprises : sinon tous les clients réessaient ensemble et saturent de nouveau le service.
+=== 4
+@ SLI, SLO, SLA
+Le SLI est la mesure, par exemple la part de requêtes réussies ; le SLO la cible que l’équipe se fixe ; le SLA l’engagement contractuel envers le client, avec des conséquences.
+> SLI : % de réponses réussies
+> SLO : 99,9 % sur 30 jours
+> SLA : 99,5 %, sinon remboursement
+@ Budget d'erreur
+La cible laisse une marge d’échec autorisée. Tant qu’il en reste, on livre des nouveautés ; quand elle est épuisée, la priorité passe à la fiabilité. C’est la marge d’échec acceptée par l’objectif.
+> 99,9 % sur 30 jours → environ 43 minutes d’indisponibilité permises
+@ Astreinte
+Une personne désignée reçoit les alertes à toute heure, avec un relais prévu. Pendant un incident, chacun a un rôle : conduire, agir ou informer.
+> responsable d’incident · intervenant technique · communication
+@ Gestion
+La première urgence est de réduire l’effet sur les utilisateurs : revenir en arrière, désactiver une fonction, ajouter de la capacité. La recherche de la cause vient après.
+> 10:02 alerte → 10:08 retour à la version précédente → 10:15 service rétabli
+@ Analyse sans blâme
+Après l’incident, on reconstitue les faits et les conditions qui ont permis l’erreur, sans chercher de coupable. Chaque action de correction a un responsable et une date. Son but est de corriger le système plutôt que désigner un coupable.
+> Pourquoi la commande risquée était-elle possible sans confirmation ?
+@ Prévision
+On suit la croissance du trafic et du stockage pour ajouter des ressources avant la saturation, en tenant compte des pics connus.
+> disque : +4 Go par semaine, 40 Go libres → saturé dans 10 semaines
+@ Coûts
+Attribuer chaque dépense à un service montre où agir. Les ressources inutilisées et les environnements oubliés coûtent en permanence.
+> étiquette « service=paiement » sur chaque ressource
+? Combien de minutes d’arrêt autorise un objectif de 99 % sur 30 jours ?
+= 1 % de 43 200 minutes, soit 432 minutes, environ 7 heures.
+? Pendant une panne, un collègue veut d’abord trouver la cause. Que proposez-vous ?
+= Rétablir d’abord le service, par un retour arrière ou une désactivation, puis analyser avec les journaux conservés.
+? Rédigez une action issue d’une analyse sans blâme après une suppression accidentelle.
+= Exiger une confirmation et une sauvegarde automatique avant toute suppression en masse ; responsable et échéance désignés.
+=== 5
+@ ADR
+Un enregistrement de décision d’architecture tient sur une page : la situation, les choix envisagés, la décision et ses effets. Il explique plus tard pourquoi le système est ainsi. Un ADR contient au minimum : contexte, décision et conséquences.
+> # ADR 007 : files de tâches
+> Contexte : l’envoi d’e-mails ralentit les commandes
+> Décision : file dédiée avec reprises
+> Conséquences : un service de plus à surveiller
+@ RFC
+Avant un changement important, une proposition écrite circule pour recueillir objections et idées, avec une date de clôture. Les désaccords apparaissent avant le code.
+> Problème · proposition · alternatives · questions ouvertes · réponses avant le 15
+@ Dette
+La dette technique est un raccourci qui coûtera plus tard. Un registre indique son effet et le prix de la correction, pour décider quoi rembourser d’abord. La dette technique se traite ainsi : l’inventorier et la prioriser selon son coût.
+> tests absents sur le paiement — risque élevé — 5 jours
+@ Normes
+Quelques règles claires, vérifiées par des outils, valent mieux qu’un long document que personne ne lit.
+> format automatique, lint et types : bloquants avant fusion
+@ Modèle C4
+Quatre niveaux de schémas, du plus large au plus détaillé : le système dans son environnement, ses applications et bases, leurs composants, puis le code. Chaque public lit le niveau qui lui convient.
+> contexte : client → boutique → fournisseur de paiement
+> conteneurs : web, API, base, file
+@ Revue
+Une relecture précoce, avant que tout soit codé, corrige à moindre coût. Concentrez-la sur la sécurité, les données et les points difficiles à changer.
+@ Standards automatisés
+Ce qu’une machine peut vérifier ne doit pas occuper les relecteurs. Les contrôles s’exécutent à chaque proposition et empêchent les écarts.
+> npm run lint && npm run typecheck && npm test
+? Rédigez en quatre lignes l’enregistrement de la décision « utiliser PostgreSQL ».
+= Contexte, options, décision et conséquences suffisent.
+> Contexte : commandes et stocks à cohérence forte
+> Options : PostgreSQL, base de documents
+> Décision : PostgreSQL
+> Conséquences : migrations à gérer, transactions disponibles
+? Comment choisir la dette à traiter en premier ?
+= Comparer le risque ou la gêne qu’elle cause avec le coût de correction, et commencer par le fort risque peu coûteux.
+? Quel niveau C4 montrer à un responsable non technique ?
+= Le diagramme de contexte : les personnes, le système et les services extérieurs.
+=== 6
+@ Exigences
+Le dossier commence par ce que le système doit faire et par les qualités attendues, mesurables. Tout choix ultérieur se justifie par ces exigences. Un dossier d’architecture commence par les besoins et contraintes.
+> fonctionnelle : un client paie par mobile money
+> non fonctionnelle : 500 paiements par minute, p95 < 2 s
+@ Options
+Présentez au moins deux solutions et comparez-les avec les mêmes critères, y compris l’option de ne rien changer. Comparer plusieurs options sert à montrer les compromis retenus.
+> critère        A : monolithe   B : services
+> coût           faible          élevé
+> équipe         suffisante      à renforcer
+@ Diagrammes
+Le diagramme de contexte montre les utilisateurs et les systèmes voisins ; celui des conteneurs montre les applications, les bases et leurs échanges. Chaque flèche indique ce qui circule.
+> API —(HTTPS, JSON)→ service de paiement
+@ Risques et coûts
+Listez ce qui peut échouer, avec la probabilité, la gravité et la parade. Estimez les dépenses de réalisation et d’exploitation.
+> risque : fournisseur indisponible — parade : file d’attente et reprise
+@ Trajectoire
+Découpez la transformation en étapes livrables, chacune utile et annulable. On corrige le cap sans tout recommencer.
+> 1. isoler le module paiement  2. l’exposer par une API  3. le déployer à part
+@ Soutenance
+Présentez le besoin, la décision et ses compromis, puis répondez aux objections avec des faits. Reconnaître une limite renforce la crédibilité.
+@ Objectifs de service
+Fixez la disponibilité et les temps de réponse visés, ainsi que la manière de les mesurer. Ils guident le dimensionnement et les alertes.
+> disponibilité 99,9 % ; paiement p95 < 2 s ; mesure sur 30 jours
+? Transformez « le site doit être rapide » en exigence vérifiable.
+= Par exemple : 95 % des pages du catalogue s’affichent en moins de 2 secondes sur un réseau mobile, mesuré sur 30 jours.
+? Citez un risque d’une migration vers des services et sa parade.
+= Perte de cohérence entre services ; parade : propriétaire unique des données, outbox et événements idempotents.
+? Pourquoi inclure l’option de ne rien changer ?
+= Elle sert de référence : une solution n’est justifiée que si ses gains dépassent son coût par rapport à l’existant.

@@ -1,0 +1,297 @@
+=== 1
+@ LCP, INP, CLS
+Ces trois mesures décrivent le ressenti d’une page. LCP indique quand le plus grand élément s’affiche, INP le délai de réaction après une action, CLS les décalages inattendus du contenu. Le LCP mesure ainsi le délai d’affichage du contenu principal.
+> LCP  bon sous 2,5 s
+> INP  bon sous 200 ms
+> CLS  bon sous 0,1
+@ Lighthouse et données réelles
+Lighthouse mesure en laboratoire, dans des conditions fixes, utiles pour comparer avant et après. Les données réelles viennent des visiteurs, avec leurs appareils et leurs réseaux : ce sont elles qui comptent.
+> npx lighthouse https://boutique.mg --preset=desktop --view
+@ Découpage du code
+Au lieu d’envoyer toute l’application au premier chargement, on la découpe et l’on télécharge chaque partie au moment où elle sert.
+> const Statistiques = lazy(() => import('./Statistiques'));
+> <Suspense fallback={<p>Chargement…</p>}><Statistiques /></Suspense>
+@ Élagage
+L’outil de construction retire le code jamais utilisé, à condition que les modules soient importés nommément. Une bibliothèque importée en bloc peut alourdir fortement la page.
+> import { format } from 'date-fns';     // élagable
+> // import * as outils from 'grosse-lib';
+@ Compression
+Le serveur comprime les fichiers texte avant de les envoyer ; le navigateur les décompresse. Brotli réduit généralement davantage que gzip.
+> Content-Encoding: br
+> script 400 ko → environ 100 ko transférés
+@ Images
+Les images pèsent souvent le plus lourd. Utilisez un format récent, proposez plusieurs tailles et ne chargez qu’à l’approche de l’écran celles qui sont plus bas. N’appliquez pas ce chargement différé à l’image principale. Indiquez toujours la largeur et la hauteur d’une image pour éviter les décalages de mise en page.
+> <img src="cafe-800.webp" srcset="cafe-400.webp 400w, cafe-800.webp 800w"
+>      sizes="(max-width: 600px) 100vw, 50vw" loading="lazy" alt="Café">
+@ Polices
+Une police complète contient des milliers de signes dont beaucoup sont inutiles. Ne gardez que le nécessaire et affichez le texte avec une police de secours pendant le chargement.
+> @font-face { font-family: Texte; src: url(texte-latin.woff2); font-display: swap; }
+@ Rendu serveur et statique
+Au lieu d’une page vide construite par le navigateur, le serveur envoie du HTML déjà rempli. Une génération statique prépare les pages à l’avance ; un rendu serveur les produit à la demande.
+> statique : pages produites au déploiement, servies par le CDN
+> serveur  : page produite à chaque requête, données à jour
+@ Virtualisation
+Afficher dix mille lignes crée dix mille éléments. La virtualisation ne dessine que les lignes visibles et les recycle pendant le défilement.
+> 10 000 produits, 20 visibles → environ 30 éléments dans la page
+@ Mémorisation
+Mémoriser évite de recalculer ou de redessiner. Mesurez d’abord avec le profileur : mal placée, la mémorisation ajoute du travail sans gain.
+> const Ligne = memo(function Ligne({ produit }) { … });
+@ Cache-Control
+Cet en-tête dit au navigateur et aux intermédiaires combien de temps conserver une réponse et quand la vérifier auprès du serveur.
+> Cache-Control: public, max-age=3600
+> Cache-Control: no-cache          (revalider à chaque fois)
+> Cache-Control: private, no-store (données personnelles)
+@ Empreinte de fichier
+Le nom d’un fichier contient une empreinte de son contenu. Tout changement donne un nouveau nom : on peut donc le conserver un an sans risque d’afficher une ancienne version.
+> app.4f9a2c.js
+> Cache-Control: public, max-age=31536000, immutable
+@ CDN
+Un réseau de diffusion garde des copies des fichiers près des visiteurs. Le chargement est plus rapide et le serveur d’origine moins sollicité.
+? Le grand titre illustré d’une page apparaît après 5 secondes. Quelle mesure est en cause et que faire ?
+= Le LCP. Compresser et dimensionner l’image, la charger en priorité sans chargement différé et la servir par un CDN.
+? Quels en-têtes pour un fichier dont le nom contient une empreinte, et pour la page HTML qui le référence ?
+= Cache long et immuable pour le fichier ; revalidation pour la page afin qu’elle pointe vers la dernière version.
+> app.4f9a2c.js  → max-age=31536000, immutable
+> index.html     → no-cache
+? Une liste de 20 000 lignes fige le navigateur. Quelle technique appliquer ?
+= La virtualisation, ou à défaut la pagination, pour ne dessiner que les lignes visibles.
+=== 2
+@ Mesures
+La moyenne cache les cas lents. La médiane représente l’utilisateur typique ; le 95e centile indique le temps sous lequel passent 95 requêtes sur 100.
+> médiane 40 ms, p95 900 ms → une requête sur vingt est très lente
+@ EXPLAIN ANALYZE
+Cette commande exécute la requête et montre le plan suivi avec les temps réels. On y repère les parcours complets de grandes tables et les écarts entre lignes estimées et obtenues. EXPLAIN ANALYZE montre le plan d’exécution et les temps réels.
+> EXPLAIN ANALYZE
+> SELECT * FROM commandes WHERE client_id = 42 ORDER BY creee_le DESC;
+@ Index composés
+Un index sur plusieurs colonnes sert aux recherches qui commencent par la première. Placez d’abord les colonnes filtrées par égalité, puis celle du tri ou de l’intervalle.
+> CREATE INDEX ON commandes (client_id, creee_le DESC);
+@ Index partiels et couvrants
+Un index partiel ne contient que les lignes utiles à une requête fréquente. Un index couvrant inclut les colonnes lues, ce qui évite de consulter la table.
+> CREATE INDEX ON commandes (creee_le) WHERE statut = 'en_attente';
+> CREATE INDEX ON commandes (client_id) INCLUDE (montant);
+@ N+1
+Une requête charge la liste, puis une requête par élément charge le détail. Remplacez-les par une jointure ou par une seule requête qui reçoit tous les identifiants.
+> SELECT * FROM lignes WHERE commande_id = ANY($1);
+@ Pagination par curseur
+Sauter des milliers de lignes avec OFFSET coûte cher et peut répéter des éléments si la liste change. Le curseur demande les lignes situées après la dernière reçue.
+> SELECT * FROM commandes
+> WHERE (creee_le, id) < ($1, $2)
+> ORDER BY creee_le DESC, id DESC LIMIT 20;
+@ Pool de connexions
+Ouvrir une connexion à la base est coûteux et leur nombre est limité. Le pool en garde quelques-unes ouvertes et les prête le temps d’une requête.
+> new Pool({ max: 10, idleTimeoutMillis: 30000 });
+@ Cache-aside
+L’application cherche d’abord dans le cache ; si la donnée manque, elle la lit dans la base puis la range dans le cache pour la prochaine fois.
+> let produit = await redis.get(cle);
+> if (!produit) {
+>   produit = await lireEnBase(id);
+>   await redis.set(cle, JSON.stringify(produit), 'EX', 300);
+> }
+@ TTL et invalidation
+La durée de vie borne l’âge d’une donnée en cache. Quand la donnée change, on supprime aussitôt l’entrée pour que la lecture suivante la recharge. La difficulté d’un cache est d’invalider les données périmées ; son piège principal est de servir des données périmées.
+> await db.produit.update({ where: { id }, data });
+> await redis.del(`produit:${id}`);
+@ Ruée vers le cache
+Quand une entrée très demandée expire, de nombreuses requêtes tombent ensemble sur la base. Un verrou laisse une seule requête recharger, ou l’on rafraîchit avant l’expiration.
+> const verrou = await redis.set('verrou:' + cle, '1', 'EX', 10, 'NX');
+@ Files de tâches
+Un travail long, comme l’envoi d’e-mails ou la génération d’un PDF, se place dans une file. La requête répond tout de suite et un programme séparé exécute la tâche.
+> await file.add('facture', { commandeId });
+> return res.status(202).json({ etat: 'en cours' });
+@ Reprises et file d'échecs
+Une tâche qui échoue est réessayée après un délai croissant. Après plusieurs essais, elle part dans une file d’échecs où on l’examine au lieu de la perdre.
+> { attempts: 5, backoff: { type: 'exponential', delay: 2000 } }
+? Une requête filtre sur client_id et trie par date. Quel index créer ?
+= Un index composé, la colonne filtrée par égalité d’abord, puis la date.
+> CREATE INDEX ON commandes (client_id, creee_le);
+? Pourquoi la pagination par curseur reste-t-elle rapide à la page 500 ?
+= Elle part directement de la dernière ligne reçue grâce à l’index, sans lire puis jeter les lignes précédentes.
+? Un prix modifié reste ancien à l’écran pendant cinq minutes. Que corriger ?
+= Supprimer l’entrée du cache juste après la mise à jour, en gardant la durée de vie comme filet de sécurité.
+=== 3
+@ Localisateurs
+Un localisateur désigne un élément comme le ferait un utilisateur : par son rôle, son libellé ou son texte. Le test résiste ainsi aux changements de styles.
+> page.getByRole('button', { name: 'Payer' });
+> page.getByLabel('Adresse e-mail');
+> page.getByText('Commande confirmée');
+@ Attentes automatiques
+Les actions et les vérifications attendent que l’élément soit prêt, dans une limite de temps. Les pauses fixes deviennent inutiles.
+> await expect(page.getByText('Merci')).toBeVisible();
+> await expect(page).toHaveURL(/confirmation/);
+@ Fixtures
+Une fixture prépare ce dont un test a besoin, comme une page déjà connectée, puis nettoie après lui. La préparation est écrite une seule fois.
+> const test = base.extend({
+>   pageConnectee: async ({ page }, use) => {
+>     await seConnecter(page);
+>     await use(page);
+>   },
+> });
+@ Traces et captures
+En cas d’échec, la trace rejoue le test action par action avec l’écran, le réseau et la console. On trouve la cause sans relancer en aveugle.
+> use: { trace: 'retain-on-failure', screenshot: 'only-on-failure' }
+> npx playwright show-trace trace.zip
+@ Parallélisme
+Les tests s’exécutent simultanément pour gagner du temps. Chacun doit créer ses propres données et ne rien attendre d’un autre. Les tests sont indépendants pour les exécuter dans n’importe quel ordre.
+> npx playwright test --workers=4
+@ Parcours critiques
+Les tests de bout en bout coûtent cher : réservez-les aux chemins dont la panne ferait perdre des clients ou de l’argent. Le reste se teste plus bas dans la pyramide.
+> inscription → connexion → ajout au panier → paiement
+@ Données
+Chaque test crée les comptes et les produits qu’il utilise, avec des valeurs uniques. Il ne dépend plus d’un contenu que quelqu’un pourrait modifier.
+> const email = `test-${Date.now()}@exemple.mg`;
+@ Instabilité
+Un test qui échoue au hasard perd la confiance de l’équipe. Cherchez la cause : pause fixe, ordre des tests, données partagées ou animation non attendue. Les pauses de durée fixe se remplacent par une attente du résultat.
+> // fragile : await page.waitForTimeout(3000);
+> await page.getByRole('status').filter({ hasText: 'Enregistré' }).waitFor();
+@ API et visuel
+Les appels d’API préparent vite les données d’un parcours. La comparaison d’images signale un changement d’apparence qu’aucune assertion textuelle ne verrait.
+> await request.post('/api/produits', { data: { nom: 'Test' } });
+> await expect(page).toHaveScreenshot('panier.png');
+@ En CI
+L’intégration continue lance les navigateurs sans fenêtre, sur un environnement neuf. Installez les navigateurs et démarrez l’application avant les tests.
+> npx playwright install --with-deps
+> npx playwright test
+@ Rapports
+Le rapport et les traces d’échec sont conservés comme fichiers du pipeline. L’équipe peut les télécharger pour comprendre une panne.
+> - uses: actions/upload-artifact@v4
+>   if: failure()
+>   with: { name: rapport, path: playwright-report/ }
+? Remplacez une pause de trois secondes par une attente fiable après le clic sur « Enregistrer ».
+= On attend le résultat visible de l’action.
+> await page.getByRole('button', { name: 'Enregistrer' }).click();
+> await expect(page.getByText('Enregistré')).toBeVisible();
+? Deux tests passent seuls et échouent en parallèle. Quelle cause probable ?
+= Ils utilisent le même compte ou la même donnée. Chaque test doit créer les siennes.
+? Pourquoi chercher un bouton par son rôle plutôt que par une classe CSS ?
+= Le rôle et le nom correspondent à ce que voit l’utilisateur et changent moins que les styles ; le test vérifie aussi l’accessibilité.
+=== 4
+@ Dockerfile multi-étapes
+Une première étape compile l’application avec tous les outils ; la seconde ne copie que le résultat. L’image livrée est plus petite et expose moins de logiciels. Plusieurs étapes permettent de n’embarquer que le nécessaire à l’exécution.
+> FROM node:24 AS construction
+> WORKDIR /app
+> COPY . .
+> RUN npm ci && npm run build
+> FROM node:24-slim
+> COPY --from=construction /app/dist ./dist
+@ Cache des couches
+Docker réutilise une couche tant que ses fichiers n’ont pas changé. En copiant d’abord la liste des dépendances, on évite de les réinstaller à chaque modification du code.
+> COPY package*.json ./
+> RUN npm ci
+> COPY . .
+@ Utilisateur non root
+Par défaut, le programme du conteneur est administrateur. Un utilisateur sans privilèges limite les dégâts si l’application est compromise.
+> USER node
+> CMD ["node", "dist/serveur.js"]
+@ .dockerignore
+Ce fichier exclut du contexte de construction les dossiers inutiles et les secrets. La construction est plus rapide et rien de sensible n’entre dans l’image.
+> node_modules
+> .git
+> .env
+@ HEALTHCHECK
+Docker exécute régulièrement une commande pour savoir si l’application répond. Une plateforme peut alors redémarrer un conteneur en panne.
+> HEALTHCHECK --interval=30s CMD node -e "fetch('http://localhost:3000/sante').then(r=>process.exit(r.ok?0:1))"
+@ Étapes
+Un pipeline enchaîne les contrôles du plus rapide au plus lent et s’arrête à la première erreur. Le déploiement n’a lieu que si tout a réussi. Le rôle de l’intégration continue (CI) est de vérifier automatiquement chaque changement.
+> installer → lint et types → tests → construire → déployer
+@ Artefact unique
+On construit une seule image, puis on la déploie en test et enfin en production. Ce qui a été vérifié est exactement ce qui est livré.
+> image boutique:3f9c2ab → recette → production
+@ Secrets
+Les mots de passe sont fournis au pipeline et à l’application par la plateforme, jamais écrits dans les fichiers ni affichés dans les journaux. Un secret de production se place dans un gestionnaire de secrets ou des variables protégées.
+> env:
+>   DATABASE_URL: ${{ secrets.DATABASE_URL }}
+@ Progressif, bleu-vert, canari
+Le déploiement progressif remplace les instances une à une. Le bleu-vert bascule le trafic vers un environnement complet déjà prêt. Le canari envoie d’abord une petite part des visiteurs à la nouvelle version.
+> canari : 5 % → surveiller → 50 % → 100 %
+@ Migrations
+Pendant le déploiement, l’ancienne et la nouvelle version travaillent sur la même base. On ajoute d’abord, on bascule le code, puis on retire ce qui est devenu inutile dans un déploiement ultérieur.
+> 1. ajouter la colonne (facultative)
+> 2. déployer le code qui l’écrit et la lit
+> 3. plus tard, supprimer l’ancienne colonne
+@ Retour arrière
+Chaque déploiement a une procédure écrite pour revenir à la version précédente, essayée avant d’en avoir besoin.
+> kubectl rollout undo deployment/boutique
+? Réordonnez ces lignes pour profiter du cache : copier tout le code, installer les dépendances, copier package.json.
+= On copie la liste des dépendances, on installe, puis on copie le code.
+> COPY package*.json ./
+> RUN npm ci
+> COPY . .
+? Pourquoi ne pas renommer une colonne en une seule étape pendant un déploiement progressif ?
+= L’ancienne version, encore active, chercherait l’ancien nom et tomberait en panne. Il faut procéder par ajout puis retrait.
+? Qu’apporte un déploiement canari ?
+= Seule une petite partie des utilisateurs subit un éventuel défaut, ce qui laisse le temps de l’observer et de revenir en arrière.
+=== 5
+@ Journaux, métriques, traces
+Les journaux racontent les événements, les métriques mesurent des quantités dans le temps et les traces suivent une requête à travers les services. Ensemble, ils expliquent une panne. On ne journalise jamais les secrets et mots de passe.
+> métrique : le taux d’erreur monte
+> trace    : la lenteur vient du service de paiement
+> journal  : « délai dépassé vers le fournisseur »
+@ Signaux d'or
+Quatre mesures donnent une vue de la santé d’un service : le temps de réponse, le volume de demandes, la part d’échecs et le remplissage des ressources.
+> latence p95, requêtes par seconde, % d’erreurs, mémoire utilisée
+@ Corrélation
+Un identifiant créé à l’entrée accompagne la requête dans chaque service et chaque ligne de journal. On reconstitue ainsi tout son parcours.
+> X-Request-Id: 8c1f…
+> log.info({ requestId, route, dureeMs });
+@ Alertes
+Une alerte doit signaler un problème ressenti par les utilisateurs et demander une action. Trop d’alertes sans conséquence finissent par être ignorées. Une bonne alerte est simple à reconnaître : elle signale un problème qui demande d’agir.
+> alerter : plus de 2 % d’erreurs pendant 5 minutes
+> ne pas alerter : un pic isolé de processeur
+@ HTTPS et en-têtes
+HTTPS chiffre les échanges. HSTS impose au navigateur de l’utiliser toujours, et la politique de sécurité du contenu limite les sources de scripts autorisées.
+> Strict-Transport-Security: max-age=31536000
+> Content-Security-Policy: default-src 'self'
+@ Secrets
+Changer régulièrement les clés réduit la durée d’exploitation d’une fuite. Prévoyez d’accepter l’ancienne et la nouvelle le temps de la bascule.
+> 1. ajouter la nouvelle clé  2. signer avec elle  3. retirer l’ancienne
+@ Dépendances et images
+Les failles apparaissent dans les bibliothèques et les images de base même sans changer votre code. Analysez-les automatiquement et reconstruisez avec les versions corrigées.
+> npm audit --omit=dev
+> docker scout cves boutique:latest
+@ Sauvegardes
+Une sauvegarde chiffrée, stockée à part, protège contre la panne, l’erreur et le vol. Seule une restauration réussie prouve qu’elle est utilisable.
+> pg_dump -Fc boutique > boutique.dump
+> pg_restore -d base_de_test boutique.dump
+@ Journaux d'audit
+Ils notent qui a fait quoi et quand sur les actions sensibles, comme un changement de rôle ou un remboursement. On les protège contre la modification.
+> { qui: 'admin#3', action: 'role.modifie', cible: 'user#42', quand: '2026-11-27T10:00Z' }
+? Une alerte se déclenche chaque nuit sans gêner personne. Que faire ?
+= La revoir : alerter sur un effet pour l’utilisateur, ajuster le seuil ou la supprimer, pour ne pas habituer l’équipe à l’ignorer.
+? Comment retrouver toutes les lignes de journal d’une commande qui a échoué ?
+= Grâce à l’identifiant de requête transmis à chaque service et écrit dans chaque ligne.
+? Quelle preuve exiger avant de faire confiance aux sauvegardes ?
+= Une restauration complète réussie sur un environnement séparé, faite régulièrement.
+=== 6
+@ Liste de contrôle
+Avant la mise en production, une liste partagée évite les oublis : tests verts, sauvegarde récente, secrets en place, supervision active et personnes prévenues. Avant une mise en ligne, vérifiez qu’une sauvegarde peut être restaurée.
+> [ ] tests verts   [ ] sauvegarde   [ ] variables   [ ] alertes
+@ Plan de retour
+Écrivez comment revenir en arrière, qui décide et à partir de quel seuil. Sous pression, on suit un plan au lieu d’improviser.
+> si erreurs > 5 % pendant 10 min → revenir à la version précédente
+@ Pipeline
+Le déploiement passe par le pipeline, qui garde la trace de ce qui a été livré, quand et par qui. Une commande tapée à la main sur le serveur ne laisse pas cette preuve.
+> git tag v1.4.0 && git push origin v1.4.0
+@ Vérification
+Juste après la livraison, on contrôle que le service répond et que les parcours essentiels fonctionnent.
+> curl -f https://boutique.mg/sante
+> npx playwright test --grep @fumee
+@ Surveillance renforcée
+Les premières heures, on suit les erreurs et les temps de réponse en les comparant à la veille. La plupart des défauts apparaissent à ce moment.
+@ Bilan
+Notez ce qui a bien marché, ce qui a surpris et les actions à mener, avec un responsable pour chacune. La livraison suivante sera plus sûre.
+> action : automatiser la sauvegarde avant migration — responsable : Hery
+@ Point de santé
+Une adresse dédiée répond rapidement si l’application et ses dépendances essentielles fonctionnent. La supervision l’interroge en permanence. Un point de santé sert à savoir si l’application répond correctement.
+> app.get('/sante', async (req, res) => {
+>   await db.$queryRaw`SELECT 1`;
+>   res.json({ ok: true });
+> });
+@ Documentation
+Les procédures de déploiement et de reprise sont écrites, à jour et accessibles même quand le service est en panne. Une autre personne doit pouvoir les suivre.
+? Rédigez trois critères qui déclenchent un retour arrière.
+= Par exemple : taux d’erreur supérieur à 5 %, temps de réponse doublé, ou parcours de paiement en échec.
+? Que doit vérifier un point de santé et que ne doit-il pas révéler ?
+= Que l’application et sa base répondent ; il ne doit pas exposer de versions, d’adresses internes ni de messages d’erreur détaillés.
+? Pourquoi interdire les modifications manuelles sur le serveur de production ?
+= Elles ne sont ni relues ni tracées, disparaissent au déploiement suivant et rendent les pannes difficiles à expliquer.

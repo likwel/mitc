@@ -1,0 +1,233 @@
+=== 1
+@ GitHub Copilot
+Cet assistant propose du code directement dans l’éditeur, à partir du fichier ouvert et de vos commentaires. Vous acceptez, modifiez ou refusez chaque proposition.
+> # calcule le total des ventes par ville
+> (Copilot propose la fonction, à relire)
+@ Claude Code
+C’est un agent utilisable dans le terminal et l’éditeur : il lit le projet, propose des modifications sur plusieurs fichiers et peut lancer des commandes après autorisation.
+> « Le test de la remise échoue : trouve la cause et corrige-la. »
+@ Cursor
+Cet éditeur de code intègre la conversation avec un modèle et la modification assistée de plusieurs fichiers. Chaque changement se relit avant d’être gardé.
+@ Contexte
+Donnez les éléments nécessaires : fichiers concernés, message d’erreur complet, versions et ce que vous avez déjà essayé. L’assistant ne devine pas votre situation. Ce qui aide le plus l’assistant : l’erreur exacte et le résultat attendu.
+> « Node 24, Express 5. Erreur : Cannot read properties of undefined (ligne 12). »
+@ Objectif
+Dites le résultat attendu et les limites à respecter, comme ne pas ajouter de bibliothèque ou garder la même interface.
+> « Ajoute la pagination à /produits sans changer le format des éléments. »
+@ Petites tâches
+Une demande limitée se relit et se vérifie facilement. Une demande énorme produit des changements difficiles à contrôler.
+> 1. créer la route  2. valider la saisie  3. ajouter le test
+@ Explication
+Demandez pourquoi la solution fonctionne : vous apprenez et vous repérez les raisonnements faux.
+> « Explique pourquoi cette boucle provoquait une erreur. »
+@ Relire
+Lisez chaque ligne ajoutée ou supprimée comme le travail d’un collègue débutant : vous en êtes responsable. C’est la personne qui l’intègre qui répond du code proposé : il faut le relire et le tester.
+> git diff
+@ Tester
+Exécutez le programme et les tests avant d’accepter, y compris avec des entrées vides ou fausses.
+> npm test
+> essayer le formulaire sans remplir les champs
+@ Git
+Un enregistrement avant de laisser l’assistant agir permet de comparer et de revenir en arrière sans perte.
+> git add . && git commit -m "Avant modification assistée"
+> git diff ; git restore fichier.js
+@ Sécurité
+Les mots de passe, clés et données de clients ne se collent pas dans une conversation et ne se laissent pas lire sans nécessité.
+> masquer : API_KEY=XXXX
+@ API inventées
+Un assistant peut proposer une fonction ou une option qui n’existe pas. Vérifiez dans la documentation de la version utilisée.
+> erreur « is not a function » → consulter la documentation officielle
+@ Autorisations
+Avant d’accepter une commande, lisez-la : suppression de fichiers, installation ou envoi sur le réseau méritent attention.
+> refuser une commande que vous ne comprenez pas et demander son effet
+? Reformulez « ça ne marche pas » en bonne demande.
+= Donner le contexte, l’erreur exacte et l’attendu : « En cliquant sur Envoyer, la console affiche cette erreur ; la commande devrait être enregistrée. »
+? Que faire avant de laisser un agent modifier votre projet ?
+= Enregistrer l’état avec Git pour pouvoir comparer puis revenir en arrière.
+? Une fonction proposée n’existe pas dans la bibliothèque. Que s’est-il passé ?
+= L’assistant l’a inventée ou s’est trompé de version ; vérifier la documentation et demander une solution conforme.
+=== 2
+@ Décrire
+Pour produire une interface, précisez les composants, les données affichées et les états : chargement, vide, erreur et réussite.
+> « Une liste de produits avec recherche ; message si aucun résultat ; erreur avec bouton Réessayer. »
+@ Itérer
+Obtenez d’abord une version simple puis ajustez par petites demandes précises, en vérifiant à chaque étape. Avancer par petites étapes permet de vérifier chaque résultat.
+> « Aligne le prix à droite. » puis « Empile les cartes sur mobile. »
+@ Accessibilité
+Demandez des libellés, un bon contraste et l’usage au clavier, puis vérifiez vous-même : un assistant l’oublie souvent.
+> parcourir la page avec la seule touche Tab
+@ Spécifier
+Décrivez les routes, les données reçues, les réponses et les erreurs avant de demander le code d’une API.
+> POST /clients {nom, email} → 201 ; 400 si e-mail invalide ; 409 si déjà utilisé
+@ Contrôler
+Le code généré doit valider les saisies et vérifier qui a le droit de faire quoi. Relisez ces points en priorité. Dans une API générée, on vérifie la validation et les droits.
+> un client peut-il lire la commande d’un autre en changeant le numéro ?
+@ Reproduire
+Notez les actions qui provoquent le problème et copiez le message complet : sans reproduction, on corrige au hasard.
+> 1. ouvrir le panier  2. supprimer l’article  3. erreur affichée
+@ Hypothèse
+Demandez les causes possibles et comment les départager, au lieu d’appliquer la première correction proposée.
+> « Donne trois causes probables et un test pour chacune. »
+@ Corriger la cause
+Masquer le message laisse le défaut en place. Cherchez pourquoi la valeur est fausse et corrigez à la source.
+> ajouter « ?. » cache l’erreur ; charger la donnée avant l’affichage la corrige
+@ Cas normaux et limites
+Faites lister les situations à tester : valeur habituelle, vide, nulle, maximale ou mal formée.
+> remise : montant 0, juste sous le seuil, au seuil, négatif
+@ Test d'abord
+Écrivez le test qui reproduit le défaut, constatez qu’il échoue, corrigez, puis vérifiez qu’il réussit.
+> it('refuse un montant négatif', () => expect(() => remise(-1)).toThrow())
+@ Revue
+Vérifiez que les tests contrôlent vraiment le comportement : un test sans vérification réussit toujours.
+> casser volontairement la fonction : le test doit échouer
+? Listez les états à prévoir pour une page de commandes.
+= Chargement, liste vide, erreur avec reprise et affichage des commandes.
+? Un test généré réussit même après suppression de la fonction. Que conclure ?
+= Il ne vérifie rien d’utile ; il faut des assertions sur le résultat attendu.
+? Pourquoi demander des hypothèses avant une correction ?
+= Pour identifier la vraie cause et éviter de modifier du code au hasard.
+=== 3
+@ Schéma
+Pour écrire une requête correcte, le modèle a besoin des tables, des colonnes et des liens entre elles.
+> ventes(id, client_id → clients.id, montant, date_vente)
+@ Définitions
+Un nom de colonne ne dit pas tout. Précisez le sens métier, les unités et les valeurs possibles.
+> « montant » en ariary TTC ; statut 'P' = payée, 'A' = annulée
+@ Dialecte
+La syntaxe des dates et de certaines fonctions diffère selon la base. Indiquez laquelle vous utilisez.
+> PostgreSQL : date_trunc('month', d) ; MySQL : DATE_FORMAT(d, '%Y-%m-01')
+@ Lecture seule
+Exécutez les requêtes générées avec un compte qui ne peut ni modifier ni supprimer.
+> GRANT SELECT ON ventes, clients TO analyse;
+@ Jointures
+Vérifiez que les liens ne multiplient pas les lignes, ce qui gonflerait les totaux.
+> comparer SUM(montant) avant et après la jointure
+@ Filtres de date
+Les bornes sont une source d’erreurs fréquente : l’heure peut exclure le dernier jour d’une période.
+> WHERE date_vente >= '2026-01-01' AND date_vente < '2026-02-01'
+@ Recoupement
+Calculez à la main un petit cas, par exemple un client sur un jour, et comparez avec le résultat de la requête. Pour contrôler un résultat, le recouper sur un petit échantillon.
+> 3 ventes visibles : 10 000 + 5 000 + 2 000 = 17 000 attendu
+@ Copilot Excel
+L’assistant propose des formules, des résumés et des graphiques à partir d’un tableau bien structuré, selon la licence disponible. Contrôlez les formules produites.
+> « Ajoute une colonne avec la marge en pourcentage. »
+@ Copilot Power BI
+Il suggère des mesures et des pages de rapport. La qualité dépend d’un modèle clair et de noms compréhensibles.
+> « Crée une mesure du chiffre d’affaires cumulé depuis janvier. »
+@ Analyse de fichiers
+Quand un assistant analyse un fichier, demandez le code exécuté : vous voyez les filtres et les calculs réellement faits.
+> « Montre le code Python utilisé pour ce total. »
+@ Données sensibles
+N’envoyez des données de clients ou de salariés qu’à des outils autorisés, en retirant ce qui n’est pas nécessaire.
+> remplacer les noms par des identifiants
+@ Chiffres
+Un modèle qui répond de mémoire peut inventer un total. Exigez un calcul exécuté sur les données. Les chiffres d’un résumé sont calculés par le code ou la base, vérifiables.
+> un chiffre sans requête ni formule n’est pas fiable
+? Rédigez la demande d’une requête du chiffre mensuel.
+= Donner le schéma, le dialecte et la règle : « PostgreSQL ; ventes(montant, date_vente, statut) ; total par mois des ventes payées en 2026. »
+? Un total double après jointure avec les paiements. Pourquoi ?
+= Plusieurs paiements par vente répètent le montant ; agréger les paiements avant de joindre.
+? Comment vérifier un chiffre donné par un assistant ?
+= Voir la requête ou le code, l’exécuter et recouper sur un petit échantillon calculé à la main.
+=== 4
+@ Clé d'API
+Cette clé identifie votre compte auprès du service et permet la facturation. Elle se place dans une variable d’environnement.
+> export API_KEY="…"
+> const cle = process.env.API_KEY;
+@ Côté serveur
+Seul votre serveur appelle le modèle : une clé envoyée au navigateur peut être copiée par n’importe qui. La clé d’API se place sur le serveur : on la conserve côté serveur, hors du dépôt de code.
+> navigateur → POST /api/assistant → serveur → fournisseur
+@ Messages
+La conversation est une liste de messages alternant la personne et l’assistant. Chaque nouvel échange ajoute deux entrées à cette liste.
+> [{role: "user", content: "Bonjour"},
+>  {role: "assistant", content: "Bonjour !"},
+>  {role: "user", content: "Quels horaires ?"}]
+@ Consigne système
+Ce texte, séparé de la conversation, définit le rôle et les règles que l’assistant doit suivre.
+> « Tu réponds aux questions sur la boutique, en français et en trois phrases. »
+@ Paramètres
+Chaque appel précise le modèle utilisé et la longueur maximale de la réponse. Ils influencent la qualité, la vitesse et le prix.
+> { model: "nom-du-modele", max_tokens: 500 }
+@ Historique
+Le service ne se souvient pas des appels précédents : on renvoie les messages utiles à chaque fois, en limitant leur nombre.
+> messages = historique.slice(-10)
+@ Diffusion
+Afficher la réponse au fur et à mesure évite une attente silencieuse. Le texte partiel doit rester lisible et interruptible.
+> for await (const morceau of flux) ajouter(morceau.texte)
+@ Erreurs
+Prévoyez les délais dépassés, les limites atteintes et les pannes, avec un nombre limité de nouvelles tentatives et un message clair.
+> si 429 : attendre puis réessayer ; si échec : « Service indisponible »
+@ Interface
+La personne doit voir que la réponse est en cours, pouvoir l’interrompre et réessayer en cas d’échec.
+> bouton désactivé + « Réponse en cours… » + « Arrêter »
+@ Tokens
+Le texte envoyé et le texte reçu sont comptés et facturés. Les longs historiques coûtent à chaque appel.
+> 1 500 tokens envoyés + 300 reçus
+@ Limites
+Bornez la longueur des messages et le nombre de demandes par utilisateur pour éviter les abus. On limite les demandes pour maîtriser les abus et les coûts.
+> 2 000 caractères par message ; 20 demandes par heure
+@ Budget
+Fixez un plafond mensuel et une alerte, et consultez régulièrement la consommation.
+> alerte à 50 000 Ar, arrêt à 80 000 Ar
+? Pourquoi l’assistant oublie-t-il la question précédente ?
+= L’historique n’est pas renvoyé : il faut inclure les messages précédents dans la requête.
+? Où placer la clé d’une application web ?
+= Dans une variable d’environnement du serveur, qui fait seul les appels.
+? Proposez deux protections contre une facture excessive.
+= Limiter les demandes et leur taille par utilisateur, et fixer un budget avec alerte et plafond.
+=== 5
+@ Découper
+Les documents sont coupés en passages courts et cohérents pour retrouver précisément l’information.
+> guide de 40 pages → 120 passages avec leur titre
+@ Vectoriser
+Chaque passage est transformé en une liste de nombres qui représente son sens. Des textes de sens proche obtiennent des listes proches.
+> « horaires d’ouverture » → [0,12 ; -0,48 ; …]
+@ Chercher
+La question est vectorisée de la même façon et l’on retient les passages les plus proches. Une base vectorielle retrouve des passages proches par le sens.
+> « Quand êtes-vous ouverts ? » → passage « Horaires »
+@ Répondre
+Les passages trouvés sont fournis au modèle, qui répond en s’appuyant sur eux et en les citant. S’ils ne suffisent pas, il le dit. Le RAG sert à fournir au modèle des documents pertinents.
+> « Ouvert de 8 h à 17 h [Guide, page 3]. »
+@ Outil
+Un outil est une fonction de votre programme que le modèle peut demander d’appeler, avec une description et des paramètres.
+> meteo(ville) · chercher_commande(numero)
+@ Boucle
+L’agent choisit un outil, le programme l’exécute, le résultat revient au modèle, qui décide de continuer ou de conclure. Ce qui distingue un agent : il peut utiliser des outils en plusieurs étapes.
+> question → décider → agir → observer → réponse
+@ Garde-fous
+On limite le nombre d’étapes et l’on demande confirmation avant toute action qui modifie quelque chose.
+> maximum 5 étapes ; « Confirmer l’annulation ? »
+? Donnez les quatre étapes d’une réponse à partir de documents.
+= Découper, vectoriser, chercher les passages proches puis répondre avec les extraits cités.
+? Un agent doit annuler une commande. Quelle protection ?
+= Une confirmation explicite de la personne avant l’exécution, avec le détail de l’action.
+? Que répondre si aucun passage ne traite la question ?
+= Dire que l’information n’est pas dans les documents et orienter vers une personne.
+=== 6
+@ Besoin
+Choisissez un problème concret côté web ou données, avec un utilisateur et un résultat attendu.
+> « Un tableau de bord qui répond à des questions sur les ventes »
+@ Architecture
+Indiquez précisément où l’IA intervient et ce que le programme ordinaire garde sous contrôle.
+> question → modèle propose une requête → vérification → exécution en lecture seule
+@ Contrôle
+Décrivez comment les sorties de l’IA sont vérifiées avant d’être utilisées. Rien d’important ne dépend d’une sortie non vérifiée. Dans un résumé, qui calcule les chiffres ? Le code ou la base, vérifiables, jamais l’estimation du modèle.
+> tests, validation du format, recoupement de chiffres connus
+@ Démonstration
+Montrez un parcours complet avec des données réalistes, y compris un cas d’échec bien géré.
+> question réussie, puis question impossible refusée clairement
+@ Apports et corrections
+Expliquez ce que l’assistant a produit et ce que vous avez corrigé, preuve de votre compréhension. Au formateur, montrez vos vérifications et corrections.
+> « La jointure proposée doublait les totaux ; je l’ai corrigée. »
+@ Limites
+Dites ce qui ne fonctionne pas encore et les cas où il ne faut pas se fier au résultat.
+> « Les questions sur les marges ne sont pas prises en charge. »
+@ Sécurité
+Les clés restent sur le serveur et la base est consultée avec un compte en lecture seule.
+> .env exclu de Git ; compte « analyse » limité à SELECT
+? Placez les contrôles dans un projet qui génère des requêtes SQL.
+= Entre la génération et l’exécution : vérifier la requête, utiliser un compte en lecture seule et limiter les résultats.
+? Que raconter d’une correction faite à la main pendant la présentation ?
+= Le défaut observé, comment vous l’avez détecté et la correction apportée.
+? Comment prouver que la clé n’est pas exposée ?
+= Montrer que les appels partent du serveur et que la clé n’apparaît ni dans le dépôt ni dans le navigateur.

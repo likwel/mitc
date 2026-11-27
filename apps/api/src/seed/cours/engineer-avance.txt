@@ -1,0 +1,265 @@
+=== 1
+@ Driver, executors
+Le programme pilote prépare le plan et répartit le travail ; les exécuteurs, sur les machines du groupe, effectuent les calculs et gardent les données.
+> driver → tâches → executor 1, executor 2, executor 3
+@ Partitions
+Les données sont découpées en morceaux traités chacun par une tâche. Leur nombre fixe le parallélisme possible.
+> df.rdd.getNumPartitions()
+> repère : des partitions de l’ordre de 100 à 200 Mo
+@ Transformations / actions
+Les transformations décrivent un calcul sans l’exécuter. Une action déclenche réellement le travail et renvoie ou écrit un résultat. Spark n’exécute les transformations que lorsqu’une action les demande.
+> f = df.filter("montant > 0")     # rien ne s’exécute
+> f.count()                        # action : le calcul démarre
+@ Étroite / large
+Une transformation étroite traite chaque partition séparément ; une large exige de redistribuer les données entre machines, opération coûteuse appelée shuffle. Un shuffle est une redistribution des données entre machines ; ces redistributions de données entre nœuds sont ce qui coûte cher dans Spark. Ce qui coûte cher dans Spark : les redistributions de données entre nœuds.
+> étroite : filter, select
+> large   : groupBy, join, distinct
+@ select, filter, withColumn
+Ces méthodes choisissent des colonnes, gardent des lignes et ajoutent ou remplacent une colonne.
+> df.select("ville", "montant") \
+>   .filter(col("montant") > 0) \
+>   .withColumn("ttc", col("montant") * 1.2)
+@ groupBy, agg, join
+On regroupe pour calculer des indicateurs et l’on rapproche deux tableaux par une clé.
+> ventes.join(clients, "client_id", "left") \
+>   .groupBy("ville").agg(sum("montant").alias("total"))
+@ Fonctions SQL
+Les fonctions intégrées sont bien plus rapides que des fonctions Python écrites à la main, car Spark peut les optimiser.
+> from pyspark.sql import functions as F
+> df.withColumn("mois", F.date_trunc("month", "date"))
+> df.withColumn("ville", F.upper(F.trim("ville")))
+@ Spark SQL
+Un tableau enregistré comme vue temporaire s’interroge en SQL, avec les mêmes performances.
+> df.createOrReplaceTempView("ventes")
+> spark.sql("SELECT ville, SUM(montant) FROM ventes GROUP BY ville")
+@ Catalyst et AQE
+L’optimiseur réécrit la requête avant exécution ; l’exécution adaptative ajuste le plan selon les tailles réellement observées.
+> spark.conf.set("spark.sql.adaptive.enabled", "true")
+@ explain
+Cette méthode montre le plan : lectures, filtres poussés à la source, redistributions et type de jointure.
+> df.explain("formatted")
+> repérer « Exchange » (shuffle) et « BroadcastHashJoin »
+@ Broadcast join
+Quand une table est petite, on l’envoie à chaque exécuteur pour joindre sans redistribuer la grande.
+> ventes.join(F.broadcast(villes), "ville_id")
+@ cache / persist
+On conserve un résultat réutilisé plusieurs fois pour ne pas le recalculer, puis on le libère.
+> propres = ventes.filter("montant > 0").cache()
+> propres.count() ; propres.unpersist()
+@ repartition / coalesce
+La première redistribue les données pour augmenter ou équilibrer les partitions ; la seconde les réduit sans redistribution complète.
+> df.repartition(200, "client_id")
+> df.coalesce(8).write.parquet(sortie)
+@ Déséquilibre
+Si une clé concentre l’essentiel des lignes, une seule tâche travaille beaucoup plus que les autres. On isole cette clé ou on la répartit avec un suffixe aléatoire.
+> df.groupBy("client_id").count().orderBy(F.desc("count")).show(5)
+? Écrivez le total par ville des montants positifs.
+= Filtrer, regrouper, agréger.
+> df.filter("montant > 0").groupBy("ville").agg(F.sum("montant").alias("total"))
+? Une jointure avec une table de 50 lignes est lente. Quelle amélioration ?
+= La diffuser aux exécuteurs pour éviter la redistribution de la grande table.
+? Une tâche dure 20 minutes quand les autres durent 1 minute. Diagnostic ?
+= Un déséquilibre : une clé trop fréquente. Mesurer la répartition puis traiter cette clé à part.
+=== 2
+@ Broker et cluster
+Un broker est un serveur Kafka ; plusieurs brokers forment un groupe qui se partage les données et supporte les pannes.
+> cluster de 3 brokers
+@ Topic et partition
+Un sujet est un flux nommé d’événements, découpé en partitions. L’ordre est garanti à l’intérieur d’une partition seulement.
+> kafka-topics --create --topic ventes --partitions 6 --replication-factor 3
+@ Offset
+Chaque message a un numéro croissant dans sa partition. Le consommateur note jusqu’où il a lu. L’offset sert à repérer où en est la lecture.
+> partition 0 : offsets 0, 1, 2, 3 …
+@ Réplication
+Chaque partition a une copie principale qui reçoit les écritures et des suiveurs prêts à prendre la relève.
+> facteur 3 : un leader, deux suiveurs
+@ Rétention et compaction
+On conserve les messages pendant une durée ou une taille donnée ; la compaction ne garde que la dernière valeur de chaque clé.
+> retention.ms=604800000        # 7 jours
+> cleanup.policy=compact
+@ Clé
+La clé détermine la partition : tous les événements d’un même client restent dans l’ordre. Une même clé garantit la même partition, donc l’ordre.
+> producteur.send("ventes", key=b"client-42", value=message)
+@ acks=all
+Le producteur attend la confirmation de toutes les répliques synchronisées avant de considérer l’envoi réussi.
+> acks=all ; min.insync.replicas=2
+@ Producteur idempotent
+Il numérote ses envois pour qu’une reprise après coupure n’ajoute pas un message en double.
+> enable.idempotence=true
+@ Groupe
+Les consommateurs d’un même groupe se partagent les partitions ; des groupes différents reçoivent chacun tous les messages.
+> groupe « facturation » : 3 consommateurs, 6 partitions → 2 chacun
+@ Rééquilibrage
+Quand un consommateur arrive ou disparaît, les partitions sont redistribuées, avec une courte pause.
+> arrivée d’un 4e consommateur → nouvelle répartition
+@ Validation d'offset
+On enregistre la position après avoir traité les messages. La valider avant risque d’en perdre si le programme tombe.
+> traiter(lot) ; consommateur.commit()
+@ Garanties
+Au plus une fois peut perdre des messages, au moins une fois peut en répéter, exactement une fois demande des transactions ou un traitement idempotent.
+> au moins une fois + clé unique en base = effet unique
+@ Schema Registry
+Un registre conserve les formats des messages et refuse les évolutions incompatibles avec les lecteurs.
+> compatibilité BACKWARD : les nouveaux lecteurs lisent les anciens messages
+@ Kafka Connect
+Des connecteurs configurables transfèrent les données entre Kafka et des bases ou des stockages, sans écrire de programme.
+> source : base de données → sujet ; destination : sujet → stockage objet
+? Quelle clé choisir pour garder dans l’ordre les événements d’une commande ?
+= L’identifiant de la commande, pour que tous ses événements aillent dans la même partition.
+? Six partitions et huit consommateurs dans un groupe : que se passe-t-il ?
+= Deux consommateurs restent inactifs, car une partition n’est lue que par un membre du groupe.
+? Le consommateur valide avant de traiter puis tombe. Quel effet ?
+= Les messages validés mais non traités sont perdus. Valider après le traitement et rendre celui-ci idempotent.
+=== 3
+@ Événement / traitement
+Le temps de l’événement est l’instant où le fait s’est produit ; le temps de traitement celui où le système le lit. Un réseau lent les sépare.
+> vente à 10:00, reçue à 10:07
+@ Filigrane
+Il fixe le retard maximal toléré : au-delà, la fenêtre est close et les données tardives sont écartées ou traitées à part. Le filigrane sert à fixer le retard toléré.
+> .withWatermark("date_vente", "10 minutes")
+@ Fixe, glissante, session
+La fenêtre fixe découpe le temps en tranches égales, la glissante se chevauche, la session regroupe une activité jusqu’à une pause.
+> F.window("date_vente", "5 minutes")
+> F.window("date_vente", "10 minutes", "1 minute")
+> F.session_window("date_vente", "30 minutes")
+@ Agrégations à état
+Calculer des totaux en continu exige de garder un état en mémoire. Le filigrane permet de libérer les fenêtres terminées.
+> flux.groupBy(F.window("date", "5 minutes"), "ville").sum("montant")
+@ Points de reprise
+Le traitement enregistre régulièrement sa position et son état dans un stockage durable pour reprendre là où il s’était arrêté. Le rôle d’un point de reprise est de reprendre sans tout recalculer.
+> .option("checkpointLocation", "s3://lac/reprise/ventes")
+@ Modes
+L’ajout n’écrit que les résultats définitifs, la mise à jour les lignes modifiées, le mode complet toute la table de résultats.
+> .outputMode("append")   .outputMode("update")   .outputMode("complete")
+@ Idempotence
+Une reprise peut réécrire un lot : la destination doit accepter la répétition sans doublon, par exemple en fusionnant sur une clé.
+> MERGE INTO totaux t USING lot s ON t.cle = s.cle
+> WHEN MATCHED THEN UPDATE SET * WHEN NOT MATCHED THEN INSERT *
+@ Déclencheurs
+Ils fixent le rythme des micro-lots : dès que possible, toutes les minutes, ou une fois pour traiter ce qui attend.
+> .trigger(processingTime="1 minute")
+> .trigger(availableNow=True)
+@ Retard (lag)
+C’est le nombre de messages produits mais pas encore traités. Sa croissance continue signale que le traitement ne suit pas.
+> lag = dernier offset écrit − offset traité
+@ Contre-pression
+Quand les données arrivent plus vite qu’elles ne sont traitées, on limite la quantité prise par lot ou l’on ajoute des ressources.
+> .option("maxOffsetsPerTrigger", 50000)
+? Écrivez une agrégation par fenêtres de 5 minutes avec 10 minutes de retard toléré.
+= Le filigrane précède le regroupement.
+> flux.withWatermark("date", "10 minutes") \
+>     .groupBy(F.window("date", "5 minutes")).sum("montant")
+? Après un redémarrage, tout est retraité depuis le début. Qu’a-t-on oublié ?
+= Le point de reprise sur un stockage durable.
+? Le retard augmente sans cesse. Citez deux actions.
+= Ajouter des exécuteurs ou des partitions, et optimiser le traitement lent ou limiter la taille des lots le temps d’absorber le pic.
+=== 4
+@ Parquet
+Les fichiers en colonnes se compressent bien et contiennent des statistiques qui permettent de sauter les blocs inutiles. Parquet offre un stockage en colonnes compressé, qui permet de ne lire que les colonnes utiles.
+> filtre jour = '2026-11-27' → blocs hors de cet intervalle ignorés
+@ Delta, Iceberg, Hudi
+Ces formats ajoutent aux fichiers un journal des changements : on obtient de vraies tables, avec transactions et historique.
+> df.write.format("delta").mode("append").save(chemin)
+@ ACID
+Chaque écriture réussit entièrement ou pas du tout, et les lecteurs voient toujours un état cohérent.
+> un chargement interrompu n’est jamais visible à moitié
+@ MERGE
+Cette instruction met à jour les lignes existantes et insère les nouvelles en une seule opération.
+> MERGE INTO clients c USING maj m ON c.id = m.id
+> WHEN MATCHED THEN UPDATE SET ville = m.ville
+> WHEN NOT MATCHED THEN INSERT (id, ville) VALUES (m.id, m.ville)
+@ Voyage dans le temps
+On interroge la table telle qu’elle était à une version ou une date, pour auditer ou réparer.
+> SELECT * FROM clients VERSION AS OF 12;
+> SELECT * FROM clients TIMESTAMP AS OF '2026-11-26';
+@ Évolution de schéma
+L’ajout de colonnes est accepté sur demande explicite ; les changements risqués sont refusés par défaut.
+> .option("mergeSchema", "true")
+@ Bronze, argent, or
+La première couche garde le brut, la deuxième les données nettoyées et reliées, la troisième les tables prêtes pour les usages métier. La zone brute (bronze) contient les données telles que reçues.
+> bronze.ventes → argent.ventes → or.ventes_par_jour
+@ Partitionnement
+Ranger les fichiers par une colonne fréquemment filtrée évite de lire le reste. Une colonne trop variée crée des milliers de petits dossiers.
+> .partitionBy("jour")          # et non par identifiant client
+@ Compaction
+Les écritures fréquentes produisent de petits fichiers qui ralentissent les lectures ; on les réunit périodiquement.
+> OPTIMIZE argent.ventes;
+@ Nettoyage
+Supprimer les anciens fichiers libère de l’espace mais limite le retour dans le passé : choisissez la durée en conséquence.
+> VACUUM argent.ventes RETAIN 168 HOURS;
+? Écrivez la logique pour appliquer les changements d’adresse quotidiens.
+= Une fusion sur l’identifiant : mise à jour si présent, insertion sinon.
+? Une erreur a écrasé des données hier. Comment les retrouver ?
+= Lire la version antérieure grâce au voyage dans le temps, puis restaurer, avant que le nettoyage supprime ces fichiers.
+? Pourquoi ne pas partitionner par numéro de commande ?
+= Cela crée un nombre énorme de partitions minuscules ; on choisit une colonne peu variée et souvent filtrée, comme le jour.
+=== 5
+@ Calcul, stockage, réseau
+Toute architecture cloud assemble des ressources qui exécutent, des espaces qui conservent et des liaisons qui relient et isolent.
+> machine ou fonction · stockage objet · réseau privé
+@ Géré ou autonome
+Un service géré coûte souvent plus cher à l’usage mais évite l’installation, les mises à jour et l’astreinte.
+> base gérée contre base installée sur une machine
+@ provider, resource, variable, output
+Le fournisseur indique la plateforme, les ressources ce qu’il faut créer, les variables les réglages et les sorties les informations produites.
+> provider "aws" { region = var.region }
+> resource "aws_s3_bucket" "lac" { bucket = var.nom }
+> output "bucket" { value = aws_s3_bucket.lac.id }
+@ init, plan, apply, destroy
+On prépare le projet, on prévisualise les changements, on les applique et, si besoin, on supprime tout. Relisez toujours le plan. La commande terraform plan annonce les changements sans les appliquer.
+> terraform init && terraform plan -out=plan && terraform apply plan
+@ État (state)
+Terraform mémorise ce qu’il a créé. L’état partagé et verrouillé évite que deux personnes modifient en même temps ; il peut contenir des secrets.
+> backend "s3" { bucket = "tf-etat", key = "data.tfstate", use_lockfile = true }
+@ Modules
+Un module regroupe des ressources réutilisables avec des paramètres. Chaque environnement les appelle avec ses propres valeurs.
+> module "lac" { source = "./modules/lac", environnement = "prod" }
+@ IAM
+La gestion des identités définit qui peut faire quoi sur quelles ressources. Accordez des rôles précis et temporaires. Le moindre privilège consiste à accorder seulement les droits nécessaires.
+> autoriser s3:GetObject sur arn:…:lac/brut/* uniquement
+@ Chiffrement
+Les données sont chiffrées sur le disque et pendant leur transport, avec des clés dont l’accès est contrôlé.
+> au repos : clé gérée ; en transit : TLS obligatoire
+@ Secrets
+Les mots de passe vivent dans un coffre qui les fournit à l’exécution et trace les accès.
+> data "aws_secretsmanager_secret_version" "base" { secret_id = "prod/base" }
+@ Étiquettes et budgets
+Chaque ressource porte son équipe et son usage ; un budget alerte avant le dépassement.
+> tags = { equipe = "data", env = "dev" }
+@ Arrêt et cycle de vie
+On arrête les environnements inutilisés et l’on déplace les anciennes données vers un stockage moins cher.
+> après 90 jours : archivage ; après 2 ans : suppression
+? Que vérifier dans un plan Terraform avant de l’appliquer ?
+= Les ressources détruites ou remplacées, surtout celles qui contiennent des données.
+? Pourquoi stocker l’état à distance avec verrouillage ?
+= Pour que l’équipe partage la même vérité et que deux applications simultanées ne le corrompent pas.
+? Écrivez la règle de droits d’un traitement qui ne fait que lire le dossier brut.
+= La seule action de lecture, limitée à ce dossier.
+=== 6
+@ Production, transport, traitement, stockage
+Le projet relie la source des événements, le journal qui les transporte, le calcul en continu et la table où ils sont conservés.
+> simulateur → Kafka → Spark → table Delta → tableau de bord
+@ Latence de bout en bout
+On fixe le délai acceptable entre l’événement et sa disponibilité, puis on le mesure.
+> objectif : 95 % des ventes visibles en moins de 2 minutes
+@ Rejeu
+En repartant d’une position antérieure du journal, on peut recalculer les résultats après une correction.
+> kafka-consumer-groups --reset-offsets --to-datetime … --execute
+@ Rapprochement
+On compare le nombre d’événements produits et écrits, par période, pour prouver qu’aucun n’a été perdu ni doublé. Pour vérifier l’absence de perte, comparer les totaux source et destination.
+> produits : 10 000 ; table : 10 000 clés distinctes
+@ Infrastructure en code
+Tous les services sont décrits dans des fichiers : on recrée l’environnement à l’identique.
+> terraform apply -var env=recette
+@ Tableau de bord
+Il affiche le retard de lecture, le débit, les erreurs et la durée des lots, avec des alertes. L’indicateur à suivre en temps réel est le retard de traitement.
+> alerte si le retard dépasse 5 minutes
+@ Test de charge
+On envoie un débit supérieur au pic attendu pour trouver la limite et vérifier la reprise.
+> 2 × le pic prévu pendant 30 minutes
+? Comment démontrer qu’aucun événement n’a été perdu après une panne ?
+= Comparer les identifiants produits à ceux écrits : même nombre, aucun manquant, aucun doublon.
+? Quelle mesure suivre en priorité sur le tableau de bord ?
+= Le retard de lecture, premier signe que le traitement ne suit pas, avec le taux d’erreurs.
+? Pourquoi tester à deux fois le débit attendu ?
+= Pour garder une marge face aux pics et au rattrapage après une interruption.

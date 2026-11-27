@@ -1,0 +1,61 @@
+import { fileURLToPath } from 'node:url';
+import dotenv from 'dotenv';
+import { z } from 'zod';
+
+dotenv.config({ path: fileURLToPath(new URL('../../../.env', import.meta.url)), quiet: true });
+
+const schema = z.object({
+  NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
+  DATABASE_URL: z.string().min(1),
+  JWT_SECRET: z.string().min(32, '32 caractères minimum'),
+  API_PORT: z.coerce.number().int().positive().default(4100),
+  /** « false » seulement pour servir la production en HTTP hors localhost. */
+  COOKIE_SECURE: z.enum(['true', 'false']).optional(),
+  /** Nombre de mandataires inverses devant l'API (adresse client réelle pour la limite de débit). */
+  TRUST_PROXY: z.coerce.number().int().min(0).default(0),
+  /** Visioconférence : serveur STUN (vide pour n'en utiliser aucun) et relais TURN facultatif. */
+  STUN_URL: z.string().default('stun:stun.l.google.com:19302'),
+  TURN_URL: z.string().optional(),
+  TURN_USERNAME: z.string().optional(),
+  TURN_CREDENTIAL: z.string().optional(),
+  /** Serveur d'e-mail pour les invitations (« smtp://compte:motdepasse@serveur:587 »). */
+  SMTP_URL: z.string().optional(),
+  MAIL_FROM: z.string().default('Formeo <ne-pas-repondre@formeo.local>'),
+  /** Adresse publique du site, écrite dans les e-mails. */
+  APP_URL: z.url({ protocol: /^https?$/ }).optional(),
+});
+
+const parsed = schema.safeParse(process.env);
+if (!parsed.success) {
+  // Ne jamais afficher les valeurs : elles contiennent les secrets.
+  const problems = parsed.error.issues.map((i) => `${i.path.join('.')} : ${i.message}`);
+  throw new Error(`Configuration invalide (voir .env.example) — ${problems.join(' ; ')}`);
+}
+
+const env = parsed.data;
+
+// Un lien envoyé par e-mail ne se déduit jamais de la requête reçue.
+if (env.NODE_ENV === 'production' && env.SMTP_URL && !env.APP_URL) {
+  throw new Error('Configuration invalide : APP_URL est nécessaire pour envoyer des e-mails.');
+}
+const localSite = `http://localhost:${env.NODE_ENV === 'production' ? env.API_PORT : 5180}`;
+
+export const config = {
+  env: env.NODE_ENV,
+  isProduction: env.NODE_ENV === 'production',
+  isTest: env.NODE_ENV === 'test',
+  databaseUrl: env.DATABASE_URL,
+  jwtSecret: env.JWT_SECRET,
+  port: env.API_PORT,
+  cookieSecure: env.COOKIE_SECURE ? env.COOKIE_SECURE === 'true' : env.NODE_ENV === 'production',
+  trustProxy: env.TRUST_PROXY,
+  smtpUrl: env.SMTP_URL || null,
+  mailFrom: env.MAIL_FROM,
+  appUrl: (env.APP_URL ?? localSite).replace(/\/+$/, ''),
+  iceServers: [
+    ...(env.STUN_URL ? [{ urls: env.STUN_URL }] : []),
+    ...(env.TURN_URL
+      ? [{ urls: env.TURN_URL, username: env.TURN_USERNAME, credential: env.TURN_CREDENTIAL }]
+      : []),
+  ],
+};

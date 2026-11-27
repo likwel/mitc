@@ -1,0 +1,175 @@
+=== 1
+@ Entrepôt, lake, lakehouse
+L’entrepôt stocke des données structurées prêtes à analyser ; le lac conserve tous les fichiers à bas prix ; le lakehouse ajoute au lac des tables transactionnelles.
+> entrepôt : SQL rapide ; lac : tous formats ; lakehouse : les deux sur le même stockage
+@ Lambda / Kappa
+L’approche Lambda combine un circuit par lots et un circuit en flux, au prix de deux codes à maintenir. L’approche Kappa traite tout comme un flux et rejoue le journal si nécessaire.
+> Lambda : lot (exact) + flux (rapide)
+> Kappa : un seul flux, rejouable
+@ Data mesh
+Chaque domaine métier est responsable de ses données, publiées comme des produits avec qualité et documentation, sur une plateforme commune et des règles partagées. Son principe : les domaines publient leurs données comme des produits ; il vise à confier les données aux équipes des domaines.
+> domaine « livraison » publie le produit « tournées » avec son contrat
+@ Data fabric
+Une couche d’intégration s’appuie sur les métadonnées pour découvrir, relier et gouverner des données réparties.
+> catalogue actif : connexions, lignage et règles appliqués automatiquement
+@ Latence, volume, variété
+Partez des besoins mesurables : en combien de temps la donnée doit être disponible, quelle quantité et quels formats. Le temps réel ne se justifie que quand une décision doit suivre l’événement de près.
+> rapport quotidien, 20 Go par jour → des lots suffisent
+@ Compétences et coût
+Une architecture doit pouvoir être exploitée par l’équipe réelle et financée dans la durée.
+> deux personnes : préférer des services gérés
+@ Réversibilité
+Formats ouverts, code portable et export possible évitent de dépendre d’un seul fournisseur.
+> données en Parquet/Iceberg, SQL standard, infrastructure en code
+? Une entreprise a besoin d’un rapport chaque matin. Faut-il du temps réel ?
+= Non : un traitement nocturne est plus simple et moins coûteux et satisfait le délai demandé.
+? Citez un inconvénient de l’architecture Lambda.
+= La même logique est écrite deux fois, avec des résultats à réconcilier.
+? Dans quel cas le data mesh est-il pertinent ?
+= Quand plusieurs domaines autonomes ont les moyens de publier leurs données et que l’équipe centrale devient un goulot.
+=== 2
+@ Piliers
+Cinq signaux surveillent la santé des données : leur âge, leur quantité, leur structure, la répartition de leurs valeurs et leur origine. La fraîcheur mesure l’âge des dernières données disponibles. On surveille le volume pour détecter une source incomplète.
+> fraîcheur · volume · schéma · distribution · lignage
+@ Détection d'anomalies
+On compare les mesures à des limites fixes ou à leur comportement habituel, en tenant compte des jours et des saisons.
+> volume inférieur de 40 % à la moyenne des quatre derniers lundis → alerte
+@ SLI et SLO de données
+Pour chaque jeu critique, on définit une mesure et une cible, comme la disponibilité à une heure donnée.
+> SLO : ventes de la veille prêtes avant 7 h, 99 % des jours
+@ Incidents
+Un incident de données se traite comme une panne : gravité, personne responsable, information des utilisateurs, correction puis analyse.
+> « Les chiffres du 26 sont incomplets ; correction attendue à 11 h »
+@ RPO / RTO
+Le premier fixe la quantité de données qu’on accepte de perdre, le second le temps maximal pour rétablir le service. Ils déterminent le coût des protections.
+> RPO 1 h → sauvegarde ou réplication au moins horaire
+> RTO 4 h → procédure de restauration testée en moins de 4 h
+@ Sauvegardes et rejeu
+On vérifie régulièrement qu’on sait restaurer et recalculer à partir des données brutes conservées.
+> exercice trimestriel : reconstruire la table or depuis le bronze
+@ Pipelines idempotents
+La reprise n’est sûre que si rejouer une période ne crée ni doublon ni incohérence.
+> remplacement de partition ou fusion sur clé
+? Le tableau de bord affiche les chiffres d’avant-hier sans alerte. Quel pilier manquait ?
+= La fraîcheur : surveiller l’âge de la dernière donnée et alerter au-delà du seuil.
+? Avec un RPO de 15 minutes, une sauvegarde quotidienne suffit-elle ?
+= Non : il faut une réplication ou une journalisation continue permettant de revenir à moins de 15 minutes.
+? Que doit contenir le premier message d’un incident de données ?
+= Les données touchées, l’effet pour les utilisateurs, ce qu’il ne faut pas utiliser et l’heure du prochain point.
+=== 3
+@ Catalogue
+Il recense les jeux de données avec leur description, leur propriétaire et leur sensibilité, pour les trouver et les comprendre.
+> « ventes_jour » — propriétaire : commerce — mise à jour : 6 h
+@ Lignage
+Il retrace d’où vient une donnée et où elle est utilisée, pour mesurer l’effet d’un changement ou remonter à une erreur. Le lignage montre l’origine et les usages d’une donnée : il sert à savoir d’où vient une donnée et ce qui en dépend.
+> source caisse → staging → faits_ventes → rapport direction
+@ Glossaire
+Les termes métier ont une définition unique et reliée aux colonnes qui les portent.
+> « client actif » : un achat sur 90 jours — colonne dim_client.actif
+@ Classification
+Chaque donnée reçoit un niveau de sensibilité qui détermine sa protection. Le niveau est inscrit au catalogue et appliqué aux droits d’accès.
+> public · interne · confidentiel · personnel sensible
+@ Accès par rôle ou attribut
+Le premier modèle donne des droits à des rôles ; le second décide selon des attributs de la personne, de la donnée et du contexte.
+> rôle « analyste » : lecture
+> attribut : région de la personne = région de la ligne
+@ Masquage et tokenisation
+Le masquage cache tout ou partie d’une valeur à la lecture ; la tokenisation la remplace par un jeton que seul un service protégé peut retraduire. Le masquage consiste à cacher tout ou partie d’une valeur sensible.
+> 034 12 345 67 → 034 ** *** 67
+> numéro de carte → tok_9f3a
+@ Audit
+Les journaux enregistrent qui a accédé à quoi et quand, et permettent d’enquêter.
+> user=aina table=clients action=SELECT 2026-11-27T09:12Z
+@ Conservation et suppression
+Chaque catégorie a une durée de conservation ; la suppression doit aussi atteindre copies, sauvegardes expirées et tables dérivées.
+> prospects inactifs : suppression après 3 ans, dans toutes les couches
+? Une colonne doit changer. Comment savoir quels rapports seront touchés ?
+= Consulter le lignage en aval et prévenir les propriétaires concernés.
+? Le support doit confirmer un numéro sans le voir entier. Quelle technique ?
+= Le masquage, qui ne montre que les derniers chiffres.
+? Quelle différence entre rôle et attribut pour limiter les ventes à une région ?
+= Avec des rôles, il en faut un par région ; une règle sur attribut compare la région de la personne à celle de la ligne.
+=== 4
+@ Partitionnement et tri
+Organiser les données selon les filtres fréquents permet au moteur d’écarter la majeure partie des fichiers. On partitionne sur les colonnes souvent filtrées.
+> partition par jour, tri par client_id
+@ Statistiques et compaction
+Des statistiques à jour guident le plan d’exécution et des fichiers de bonne taille réduisent les lectures.
+> ANALYZE TABLE ventes COMPUTE STATISTICS;
+> OPTIMIZE ventes;
+@ Matérialisations
+Un résultat coûteux et souvent demandé est calculé une fois et stocké, au prix d’un rafraîchissement.
+> CREATE MATERIALIZED VIEW ca_jour AS SELECT jour, SUM(montant) …
+@ FinOps
+Les équipes techniques, financières et métier suivent ensemble les dépenses et arbitrent entre coût, vitesse et qualité.
+> revue mensuelle : coût par produit de données
+@ Dimensionnement et auto-extinction
+On adapte la puissance à la charge et l’on arrête automatiquement les ressources inactives.
+> arrêt de l’entrepôt après 10 minutes sans requête
+@ Niveaux de stockage
+Les données souvent lues restent sur un stockage rapide ; les anciennes passent sur des niveaux moins chers mais plus lents à restituer.
+> chaud : 3 mois ; tiède : 1 an ; froid : archive
+@ Attribution
+Étiquettes et comptes séparés rattachent chaque dépense à une équipe, ce qui responsabilise. Attribuer les coûts sert à responsabiliser et prioriser.
+> requêtes étiquetées equipe=marketing
+? Une requête quotidienne lit 5 ans de données pour afficher hier. Que faire ?
+= Filtrer sur la colonne de partition, partitionner par date et éventuellement précalculer le résultat.
+? Citez deux sources de gaspillage courantes et leur parade.
+= Les ressources oubliées, coupées automatiquement ; les données anciennes sur stockage chaud, déplacées par une règle de cycle de vie.
+? Pourquoi attribuer les coûts par équipe ?
+= Chacun voit l’effet de ses usages et peut les optimiser ; les arbitrages deviennent factuels.
+=== 5
+@ Par étapes
+On migre un domaine à la fois, avec une valeur visible à chaque étape et un risque limité. Pour sécuriser une migration, procéder par étapes et comparer les résultats.
+> 1. ventes  2. stocks  3. finance
+@ Étrangleur
+Le nouveau système remplace peu à peu les fonctions de l’ancien, qui continue de servir le reste jusqu’à disparaître.
+> façade → certaines tables servies par le nouveau, les autres par l’ancien
+@ Double écriture
+Les deux systèmes reçoivent les mêmes données pendant une période, et l’on compare les résultats avant de basculer. La double écriture permet de comparer avant de basculer.
+> écart quotidien des totaux entre ancien et nouveau
+@ Inventaire
+Avant de migrer, on recense sources, traitements, utilisateurs et dépendances, y compris les exports oubliés.
+> 120 tables, 35 rapports, 8 scripts personnels
+@ Critères de bascule
+Des conditions chiffrées autorisent le passage, pour décider sur des faits. Ils sont acceptés par les utilisateurs avant le début de la migration. On bascule quand les contrôles concordent.
+> 14 jours sans écart supérieur à 0,1 % et temps de réponse au moins égal
+@ Retour arrière
+L’ancien système reste disponible et alimenté tant que la validation n’est pas acquise.
+> bascule annulable pendant deux semaines
+@ Communication
+Les consommateurs connaissent le calendrier, les changements visibles et la personne à contacter.
+> annonce un mois avant, rappel la veille, bilan après
+? Quel critère mesurable proposer avant de basculer un rapport ?
+= Par exemple, deux semaines de totaux identiques à 0,1 % près sur les indicateurs principaux.
+? Pourquoi l’inventaire des usages est-il indispensable ?
+= Un usage non recensé cesserait de fonctionner à la bascule sans que personne l’ait prévu.
+? Que risque-t-on en migrant tout d’un seul coup ?
+= De nombreuses pannes simultanées difficiles à diagnostiquer et un retour arrière complexe.
+=== 6
+@ Besoins chiffrés
+Le dossier part des quantités à traiter, des délais attendus et des utilisateurs, avec leur évolution prévue. Un flux continu est-il nécessaire pour tous les usages ? Non, seulement pour ceux qui l’exigent.
+> 50 Go par jour, +30 % par an, données prêtes à 7 h, 200 utilisateurs
+@ Architecture cible
+Un schéma présente les flux et les composants ; chaque choix est comparé à au moins une autre option.
+> sources → ingestion → stockage → transformation → exposition
+@ Exploitation
+On précise les objectifs de service, les alertes et les personnes qui interviennent.
+> SLO fraîcheur 99 % ; astreinte en semaine ; propriétaire par jeu de données
+@ Coûts et risques
+Le budget annuel et les principaux dangers sont estimés, avec les parades. Les hypothèses de calcul sont écrites pour pouvoir être discutées. Le dossier chiffre les coûts, volumes et risques.
+> coût estimé, risque de dépassement : alertes et plafonds
+@ Migration
+La trajectoire découpe le passage en jalons vérifiables, avec retour arrière. Chaque jalon a une date, un responsable et un critère de réussite.
+> T1 ventes en double écriture ; T2 bascule ; T3 finance
+@ Soutenance
+Présentez le besoin, la solution et ses compromis, puis répondez avec des chiffres et en reconnaissant les limites.
+@ Sécurité et gouvernance
+Le dossier décrit les droits, la protection des données sensibles, le lignage et le respect des règles applicables.
+> classification, masquage, audit, durées de conservation
+? Quels chiffres demander avant de dessiner l’architecture ?
+= Volumes et croissance, délai de disponibilité attendu, nombre d’utilisateurs et budget.
+? Présentez un compromis à défendre en soutenance.
+= Des services gérés coûtent plus à l’usage mais réduisent le temps d’exploitation d’une petite équipe.
+? Que doit prévoir la migration pour être acceptée ?
+= Des jalons mesurables, une période de comparaison et un retour arrière tant que les critères ne sont pas atteints.

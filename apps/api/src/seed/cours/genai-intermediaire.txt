@@ -1,0 +1,229 @@
+=== 1
+@ Variables
+Un modèle de prompt contient des emplacements remplacés à chaque utilisation. Le texte fixe est travaillé une fois, les données changent.
+> Réponds au message de {{client}} au sujet de {{produit}} :
+> {{message}}
+@ Balises
+Entourer chaque bloc d’une balise nommée indique clairement ce qui est consigne, document ou exemple. Les balises permettent de distinguer les consignes des données.
+> <regles>…</regles>
+> <message>{{message}}</message>
+@ Instructions positives
+Dire ce qu’il faut faire guide mieux qu’une liste d’interdits, qui laisse deviner le comportement voulu.
+> moins clair : « Ne sois pas long. »
+> plus clair : « Réponds en trois phrases. »
+@ Motif
+Expliquer pourquoi une règle existe permet au modèle de l’appliquer aussi aux cas non prévus.
+> « Écris les nombres en chiffres, car le texte sera lu sur mobile. »
+@ JSON
+Pour qu’un programme exploite la réponse, demandez un objet JSON et décrivez ses champs et leurs types. L’intérêt d’une sortie structurée : un programme peut la lire.
+> Réponds uniquement avec :
+> {"categorie": "livraison|facture|autre", "urgent": true|false}
+@ Validation
+Le programme vérifie la réponse avant de l’utiliser ; si elle ne respecte pas le schéma, il la rejette et redemande en signalant l’erreur.
+> try: données = json.loads(réponse) ; vérifier les champs
+> sinon : renvoyer « Le champ categorie est invalide, corrige. »
+@ Valeur inconnue
+Prévoyez toujours une porte de sortie, sinon le modèle choisit une valeur au hasard parmi celles proposées.
+> "categorie": "autre"     "montant": null   si absent du texte
+@ Jeu d'exemples
+Rassemblez des entrées réelles variées avec le résultat attendu, y compris les cas rares et difficiles.
+> 40 messages : 25 courants, 10 ambigus, 5 hors sujet
+@ Critères
+Définissez ce qui rend une réponse bonne, de façon assez précise pour que deux personnes jugent pareil.
+> exact (0/1) · format respecté (0/1) · ton adapté (0 à 2)
+@ Versions
+Numérotez chaque version du prompt et comparez-les sur le même jeu avant d’en changer en service.
+> v3 : 34/40 ; v4 : 37/40 → adopter v4 après relecture des 3 échecs
+? Écrivez un modèle de prompt qui extrait la date et le montant d’une facture en JSON.
+= On délimite le document et l’on prévoit l’absence.
+> Extrais de <facture>{{texte}}</facture> un JSON
+> {"date": "AAAA-MM-JJ" ou null, "montant_ar": entier ou null}.
+> Réponds uniquement par le JSON.
+? Une réponse contient du texte autour du JSON. Que doit faire le programme ?
+= La rejeter à la validation, redemander en précisant l’erreur et limiter le nombre d’essais.
+? Comment savoir si une nouvelle version est meilleure ?
+= La faire passer sur le même jeu d’exemples avec les mêmes critères et examiner les nouveaux échecs.
+=== 2
+@ Qualité
+Un assistant répond d’après ses documents : s’ils sont anciens ou se contredisent, les réponses le seront aussi. Triez avant d’indexer.
+> retirer l’ancienne grille tarifaire avant d’ajouter la nouvelle
+@ Découpage
+Les documents sont coupés en passages qui gardent une idée complète, avec le titre de leur section pour conserver le sens.
+> « Congés > Congé maladie > Justificatifs » + le paragraphe
+@ Métadonnées
+Chaque passage garde sa provenance, sa date et les personnes autorisées, pour filtrer et citer.
+> {source: "reglement.pdf", date: "2026-03", acces: ["RH"]}
+@ Mots-clés et sens
+La recherche par mots trouve les termes exacts, comme une référence ; la recherche par le sens trouve les formulations proches. On les combine souvent.
+> « REF-4471 » : mots-clés ; « absence pour maladie » ≈ « arrêt de travail »
+@ Nombre de passages
+Trop peu de passages et la réponse manque ; trop, et l’important se perd tout en coûtant plus cher. Ajustez avec des essais.
+> essayer 3, 5 puis 10 passages sur le même jeu de questions
+@ Ancrage
+La consigne impose de répondre seulement avec les extraits fournis, ce qui réduit les inventions.
+> « Réponds uniquement à partir des extraits entre balises. »
+@ Citations
+La réponse indique le document et le passage utilisés pour que la personne puisse vérifier. Citer les sources sert à permettre la vérification.
+> « Le justificatif est dû sous 48 h [Règlement, § 4.2]. »
+@ Absence
+Si l’information n’est pas dans les extraits, l’assistant doit le dire et orienter, au lieu de compléter avec des suppositions. Si l’information manque, il faut le dire clairement.
+> « Je ne trouve pas cette information ; contactez le service RH. »
+@ Mise à jour
+Quand un document change, il faut le réindexer et retirer l’ancienne version, de préférence automatiquement.
+> chaque nuit : indexer les fichiers modifiés, supprimer les obsolètes
+@ Retours
+Les réponses jugées mauvaises révèlent souvent un document manquant, ambigu ou mal découpé : corrigez la source.
+> bouton « réponse inutile » → revue hebdomadaire
+? L’assistant cite un tarif de l’an dernier. Quelle correction ?
+= Retirer l’ancien document de l’index, réindexer le nouveau et afficher la date de la source dans les citations.
+? Rédigez la consigne d’ancrage avec gestion de l’absence.
+= La règle et la sortie de secours :
+> « Réponds seulement à partir des extraits, cite le passage ; si la réponse
+> n’y figure pas, écris : Je ne trouve pas cette information. »
+? Une référence produit exacte n’est pas retrouvée. Quelle amélioration ?
+= Ajouter la recherche par mots-clés à la recherche par le sens.
+=== 3
+@ Webhook, planification
+Un flux démarre soit quand un autre service appelle son adresse, soit à intervalles réguliers.
+> Webhook : POST /commande reçu
+> Planification : tous les jours à 7 h
+@ HTTP Request
+Ce nœud appelle n’importe quelle API en précisant la méthode, l’adresse, les en-têtes et le corps.
+> GET https://api.exemple.mg/clients?page=1  +  Authorization
+@ Set / Edit Fields
+Il renomme, ajoute ou retire des champs pour donner aux étapes suivantes des données propres.
+> nom_complet = {{ $json.prenom }} {{ $json.nom }}
+@ IF / Switch / Merge
+Les deux premiers dirigent les données selon des conditions ; le dernier réunit des branches.
+> IF montant > 100000 → validation ; sinon → traitement direct ; Merge → journal
+@ Code
+Quand les nœuds standards ne suffisent pas, un petit programme transforme les données. Gardez-le court et commenté.
+> return items.map(i => ({ json: { total: i.json.q * i.json.prix } }));
+@ Reprises
+Une panne passagère se corrige souvent en réessayant après un délai. On limite le nombre d’essais pour ne pas insister sans fin.
+> Réessayer en cas d’échec : 3 fois, 5 secondes d’attente
+@ Flux d'erreur
+Un flux dédié s’exécute quand un autre échoue et prévient l’équipe avec les détails utiles. Son rôle est de signaler et tracer un échec.
+> Error Trigger → message : flux, nœud, erreur, lien
+@ Idempotence
+Un même événement peut arriver deux fois. On enregistre les identifiants traités pour ne pas répéter l’action. Pour éviter un double traitement, mémoriser l’identifiant déjà traité.
+> si commande_id déjà dans la liste → arrêter ; sinon traiter et noter
+@ Lots
+On traite les éléments par petits groupes avec une pause pour respecter les limites des services appelés.
+> 500 contacts → lots de 20, une seconde entre chaque
+@ Approbation
+Le flux se met en attente jusqu’à la réponse d’une personne avant une action sensible. Prévoyez une validation humaine avant une action difficile à annuler.
+> envoyer « Approuver / Refuser » puis attendre la réponse
+@ Identifiants
+Les clés et mots de passe s’enregistrent dans le coffre de l’outil et sont référencés par les nœuds, jamais copiés dans les champs ni exportés.
+> Credentials → « API boutique »
+@ Journal d'exécutions
+Chaque exécution montre les données entrées et sorties de chaque nœud, ce qui localise l’erreur.
+> exécution en échec → nœud rouge → données reçues
+@ Environnements
+Un flux se met au point sur des données et des comptes d’essai avant d’être activé sur les vrais.
+> copie « test » avec adresses internes, puis activation
+? Comment éviter qu’une commande reçue deux fois déclenche deux envois ?
+= Vérifier l’identifiant dans une liste des commandes traitées avant d’agir, puis l’ajouter.
+? Quel dispositif pour être prévenu d’un échec nocturne ?
+= Un flux d’erreur qui envoie un message avec le flux, l’étape et la cause, en plus des reprises automatiques.
+? Une API limite à 60 appels par minute. Comment traiter 300 éléments ?
+= Par lots avec attente, par exemple 10 éléments toutes les 10 secondes.
+=== 4
+@ Méthodes
+La méthode HTTP indique l’intention : lire, créer, remplacer ou supprimer. La documentation du service dit laquelle employer pour chaque adresse.
+> GET lire · POST créer · PUT remplacer · DELETE supprimer
+@ En-têtes
+Ils accompagnent la requête et précisent le format du contenu et l’identité de l’appelant.
+> Content-Type: application/json
+> Authorization: Bearer <jeton>
+@ Corps JSON
+Les données envoyées sont un texte structuré avec des noms de champs et des valeurs typées.
+> { "client": "R-12", "articles": [{"code": "CAF", "quantite": 2}] }
+@ Codes
+La réponse porte un code : réussite, erreur de la demande ou panne du serveur. Le code 429 demande d’attendre avant de réessayer.
+> 201 créé · 400 données invalides · 401 non identifié · 429 trop de demandes · 503 indisponible
+@ Clé d'API, jeton, OAuth
+La clé identifie une application ; le jeton donne un accès limité dans le temps ; OAuth permet à un utilisateur d’autoriser une application sans lui confier son mot de passe. Une clé d’API se conserve dans les identifiants protégés de l’outil.
+> « Autoriser cette application à lire votre agenda » : OAuth
+@ Webhook
+Au lieu d’interroger sans cesse, on fournit une adresse que le service appelle dès qu’un événement survient. Un webhook est un appel envoyé quand un événement survient : contrairement à une interrogation répétée, il pousse l’information au moment utile.
+> paiement réussi → POST https://mon-flux/paiement
+@ Signature
+L’expéditeur joint une empreinte calculée avec un secret partagé. En la recalculant, on vérifie que le message vient bien de lui et n’a pas été modifié.
+> attendu = HMAC_SHA256(secret, corps)
+> comparer à l’en-tête X-Signature
+@ Pagination
+Une liste longue arrive par pages ; il faut demander les suivantes jusqu’à la fin annoncée.
+> {"items": […], "next": "?page=2"} → répéter tant que next existe
+@ Documentation
+Elle indique les adresses, les champs obligatoires, les limites d’appels et les erreurs possibles. Lisez-la avant de construire le flux.
+> section « Rate limits » : 100 requêtes par minute
+? Que signifie une réponse 429 et comment réagir ?
+= Trop de demandes : attendre le délai indiqué puis réessayer, et réduire le rythme.
+? Pourquoi vérifier la signature d’un webhook ?
+= L’adresse peut être appelée par n’importe qui ; la signature prouve l’origine et l’intégrité du message.
+? Écrivez les en-têtes d’un envoi JSON authentifié par jeton.
+= Le type de contenu et l’autorisation.
+> Content-Type: application/json
+> Authorization: Bearer VOTRE_JETON
+=== 5
+@ Taux de réussite
+C’est la part des cas du jeu d’essai traités correctement. Mesurée à chaque changement, elle révèle les régressions. La première chose à suivre est la qualité sur des cas représentatifs. Un changement de prompt se juge sur un jeu de cas toujours identique.
+> 46 réponses correctes sur 50 = 92 %
+@ Relecture
+Un échantillon des réponses réelles est contrôlé régulièrement pour découvrir les cas que le jeu fixe n’avait pas prévus.
+> 20 conversations tirées au hasard chaque semaine
+@ Tokens
+La facture dépend du texte envoyé et du texte produit, souvent à des prix différents. Réduisez les contextes inutiles et bornez les réponses. Pour réduire un coût, choisir un modèle adapté et raccourcir le contexte.
+> coût = entrée × prix_entrée + sortie × prix_sortie
+> 2 000 + 300 tokens par appel × 10 000 appels
+@ Modèle adapté
+Un petit modèle, rapide et économique, suffit souvent pour classer ou extraire ; les modèles puissants se réservent aux tâches difficiles. Vérifiez par l’évaluation.
+> tri des messages : modèle léger ; analyse d’un contrat : modèle avancé
+@ Budget et alertes
+Fixez un plafond de dépense et une alerte avant de l’atteindre, pour éviter qu’une boucle ne consomme sans limite.
+> alerte à 70 %, blocage à 100 % du budget mensuel
+@ Données personnelles
+Notez les données traitées, leur but et leur durée de conservation, et supprimez celles qui ne servent plus.
+> messages clients : conservés 6 mois puis effacés
+@ Fournisseurs
+Vérifiez où les données sont traitées, si elles servent à l’entraînement, les engagements de sécurité et les conditions de résiliation.
+> accord de traitement des données signé avant la mise en service
+@ Traçabilité
+Pour chaque réponse, on sait quel modèle, quelle version du prompt et quelle personne l’ont produite et validée.
+> {date, modele, prompt: "v4", valide_par: "Aina"}
+? Calculez le coût de 1 000 appels de 2 000 tokens en entrée et 500 en sortie, à 4 000 Ar et 20 000 Ar le million.
+= Entrée : 2 millions × 4 000 = 8 000 Ar ; sortie : 0,5 million × 20 000 = 10 000 Ar ; total 18 000 Ar.
+? La qualité baisse après un changement de modèle. Comment le détecter avant les utilisateurs ?
+= Rejouer le jeu d’évaluation et comparer le taux de réussite avant la bascule.
+? Citez deux informations à tracer pour une réponse envoyée.
+= La version du prompt et du modèle, et la personne qui a validé.
+=== 6
+@ Besoin et critère
+Le projet énonce le problème et le résultat chiffré qui prouvera qu’il est résolu. Le critère de réussite se fixe avant de construire.
+> « Trier les demandes avec 90 % d’exactitude et diviser le délai par deux »
+@ Flux
+Le flux est nommé et annoté pour qu’une autre personne comprenne chaque étape. Les cas d’erreur y sont visibles au même titre que le chemin normal.
+> Réception → classement → brouillon → approbation → envoi → journal
+@ Évaluation
+La grille liste les cas, le résultat attendu, le résultat obtenu et la note. Les échecs sont conservés et expliqués.
+> cas 7 : demande ambiguë → attendu « autre » → obtenu « autre » → 1
+@ Mode d'emploi
+Il explique à l’équipe comment utiliser, surveiller et arrêter l’automatisation.
+> « Pour suspendre : désactiver le flux ; les demandes restent dans la boîte »
+@ Reprise manuelle
+En cas de panne, la tâche doit pouvoir être faite à la main sans perdre de demandes. La démonstration montre aussi la gestion d’un échec.
+> les messages non traités sont listés et traités par l’équipe
+@ Validation humaine
+Aucun message ne part sans l’accord d’une personne tant que la fiabilité n’est pas établie.
+> brouillon en attente d’approbation
+@ Sécurité
+Le flux n’utilise que des données autorisées et garde ses clés dans le coffre, avec des droits minimaux.
+> compte technique en lecture seule sur la boîte de réception
+? Rédigez le critère de réussite d’un tri automatique de factures.
+= Par exemple : 95 % des factures bien classées sur 100 exemples et aucune facture perdue.
+? Que se passe-t-il pour les demandes si le modèle est indisponible ?
+= Elles sont conservées et signalées pour un traitement manuel, puis rejouées sans doublon.
+? Pourquoi garder la validation humaine au lancement ?
+= Pour intercepter les erreurs, mesurer la fiabilité réelle et alléger le contrôle seulement quand elle est prouvée.

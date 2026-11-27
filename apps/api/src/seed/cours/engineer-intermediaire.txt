@@ -1,0 +1,320 @@
+=== 1
+@ Modules et paquets
+Un module est un fichier Python ; un paquet est un dossier de modules. Découper par responsabilité rend le code plus facile à tester et à réutiliser.
+> pipeline/__init__.py
+> pipeline/extraire.py
+> pipeline/charger.py
+> # from pipeline.extraire import lire_ventes
+@ pyproject / requirements
+Le projet déclare ses dépendances et fige leurs versions, pour obtenir le même résultat sur tous les postes.
+> [project]
+> dependencies = ["pandas==2.2.3", "requests==2.32.3"]
+> # ou : pip install -r requirements.txt
+@ Configuration
+Les adresses, dossiers et secrets viennent de l’environnement. Le programme les vérifie au démarrage et s’arrête s’il en manque.
+> url = os.environ["DATABASE_URL"]          # obligatoire
+> taille = int(os.getenv("TAILLE_LOT", "1000"))
+@ logging
+La bibliothèque de journalisation classe les messages par gravité et permet de choisir ce qui s’affiche, sans retirer de code. On journalise en particulier les volumes et les échecs.
+> log = logging.getLogger(__name__)
+> logging.basicConfig(level=logging.INFO)
+> log.info("lignes lues : %s", n)
+> log.error("fichier absent : %s", chemin)
+@ Exceptions dédiées
+Des classes d’erreur propres au projet disent ce qui a échoué et permettent de réagir différemment selon la cause.
+> class DonneesInvalides(Exception): pass
+> if "montant" not in df: raise DonneesInvalides("colonne montant absente")
+@ Reprises
+Pour une panne passagère, on réessaie après une attente qui double à chaque fois, un nombre limité de fois.
+> for essai in range(5):
+>     try: return appeler()
+>     except ConnectionError:
+>         time.sleep(2 ** essai)
+> raise RuntimeError("service indisponible")
+@ Typage
+Les annotations décrivent les types attendus. Un outil de vérification repère les erreurs avant l’exécution.
+> def total(montants: list[int]) -> int:
+>     return sum(montants)
+> # mypy pipeline/
+@ Générateurs
+Une fonction avec yield produit les éléments un par un, sans tout charger en mémoire.
+> def lignes(chemin):
+>     with open(chemin, encoding="utf-8") as f:
+>         for ligne in f:
+>             yield ligne.rstrip("\n")
+@ chunksize
+Avec cette option, pandas lit un grand fichier par blocs que l’on traite successivement.
+> for bloc in pd.read_csv("gros.csv", chunksize=100_000):
+>     charger(nettoyer(bloc))
+@ Connexions
+Un gestionnaire de contexte garantit la fermeture de la connexion et la validation ou l’annulation de la transaction.
+> with moteur.begin() as connexion:
+>     connexion.execute(requete, lignes)     # validé si tout réussit
+@ pytest
+Les tests sont des fonctions dont le nom commence par test_ et qui vérifient des résultats avec assert.
+> def test_total():
+>     assert total([1000, 2000]) == 3000
+> # pytest -q
+@ Fixtures
+Une fixture prépare des données ou des ressources partagées par plusieurs tests.
+> @pytest.fixture
+> def ventes():
+>     return pd.DataFrame({"montant": [10, 20]})
+> def test_somme(ventes):
+>     assert ventes.montant.sum() == 30
+? Écrivez un générateur qui produit les montants positifs d’une liste.
+= yield renvoie les valeurs une à une.
+> def positifs(montants):
+>     for m in montants:
+>         if m > 0:
+>             yield m
+? Un fichier de 8 Go dépasse la mémoire. Quelle solution avec pandas ?
+= Le lire par blocs avec chunksize, ou utiliser un moteur adapté, et écrire chaque bloc au fur et à mesure.
+? Quel niveau de journal pour un fichier manquant qui arrête le traitement ?
+= error, avec le chemin recherché ; warning conviendrait si le traitement pouvait continuer.
+=== 2
+@ Image, conteneur, registre
+L’image est un modèle figé contenant le programme et ses dépendances ; le conteneur en est une exécution ; le registre stocke et distribue les images. La différence essentielle : le conteneur est l’exécution d’une image. Un conteneur apporte le même environnement partout.
+> image postgres:17 → conteneur « base » ; registre : Docker Hub
+@ Dockerfile
+Ce fichier décrit la fabrication d’une image : base, dossier de travail, copie des fichiers, installation et commande de démarrage.
+> FROM python:3.13-slim
+> WORKDIR /app
+> COPY requirements.txt .
+> RUN pip install --no-cache-dir -r requirements.txt
+> COPY . .
+> CMD ["python", "-m", "pipeline"]
+@ Couches
+Chaque instruction crée une couche réutilisée tant que rien ne change. Placez en premier ce qui change le moins.
+> dépendances avant le code → réinstallation seulement si elles changent
+@ build, run, ps, logs, exec
+On construit l’image, on lance un conteneur, on liste ceux qui tournent, on lit leurs messages et on exécute une commande à l’intérieur.
+> docker build -t etl:1.0 .
+> docker run --rm etl:1.0
+> docker ps ; docker logs -f etl ; docker exec -it etl sh
+@ -p, -e, -v
+La première option relie un port de la machine à celui du conteneur, la deuxième fournit une variable, la troisième garde des fichiers hors du conteneur. Un volume sert à conserver les données après l’arrêt du conteneur.
+> docker run -p 5433:5432 -e POSTGRES_PASSWORD=secret \
+>   -v donnees:/var/lib/postgresql/data postgres:17
+@ stop, rm, prune
+On arrête et supprime les conteneurs, puis on nettoie ce qui ne sert plus. Vérifiez ce qui sera effacé, surtout les volumes.
+> docker stop base && docker rm base
+> docker system prune
+@ services, volumes, networks
+Un fichier Compose décrit les conteneurs d’une application, leur stockage et leurs réseaux.
+> services:
+>   base: { image: postgres:17, volumes: [donnees:/var/lib/postgresql/data] }
+>   etl:  { build: . }
+> volumes: { donnees: {} }
+@ depends_on et healthcheck
+L’ordre de démarrage ne suffit pas : on attend que la base soit réellement prête grâce à un contrôle de santé.
+> healthcheck: { test: ["CMD", "pg_isready", "-U", "postgres"] }
+> depends_on: { base: { condition: service_healthy } }
+@ up -d / down
+La première commande démarre l’ensemble en arrière-plan, la seconde l’arrête. Les volumes sont conservés tant qu’on ne demande pas leur suppression.
+> docker compose up -d --wait
+> docker compose down
+@ Image légère
+Une petite image se télécharge vite et contient moins de failles. Fixez une version précise plutôt que la dernière.
+> FROM python:3.13-slim      # et non python:latest
+@ Non root
+Le programme s’exécute avec un utilisateur sans privilèges pour limiter les dégâts en cas de compromission.
+> RUN useradd --create-home etl
+> USER etl
+@ Secrets
+Un mot de passe copié dans l’image reste lisible par quiconque l’obtient. On le fournit au lancement.
+> docker run --env-file .env etl:1.0
+? Écrivez la commande qui lance PostgreSQL avec des données conservées et accessible sur le port 5433.
+= Un volume nommé, une variable et un port publié.
+> docker run -d -p 5433:5432 -e POSTGRES_PASSWORD=secret -v pg:/var/lib/postgresql/data postgres:17
+? Pourquoi copier requirements.txt avant le reste du code ?
+= Pour réutiliser la couche d’installation tant que les dépendances ne changent pas.
+? Le programme démarre avant que la base soit prête. Que faire ?
+= Ajouter un contrôle de santé à la base et la condition service_healthy sur le service dépendant.
+=== 3
+@ PythonOperator, BashOperator
+Le premier exécute une fonction Python, le second une commande du système : ce sont les briques les plus utilisées.
+> PythonOperator(task_id="charger", python_callable=charger)
+> BashOperator(task_id="dbt", bash_command="dbt build")
+@ Capteurs
+Un capteur attend qu’une condition soit remplie avant de laisser la suite démarrer. Limitez son attente et libérez le worker entre deux vérifications.
+> FileSensor(task_id="attendre", filepath="ventes.csv",
+>   poke_interval=300, timeout=3600, mode="reschedule")
+@ Fournisseurs
+Des paquets complémentaires apportent les opérateurs pour les bases, les services cloud et d’autres outils.
+> pip install apache-airflow-providers-postgres
+@ Idempotence
+Une tâche rejouée doit aboutir au même état. On remplace la partition de la période au lieu d’ajouter des lignes. En résumé, un traitement est idempotent quand le rejouer donne le même résultat.
+> DELETE FROM ventes WHERE jour = '{{ ds }}';
+> INSERT INTO ventes SELECT * FROM staging WHERE jour = '{{ ds }}';
+@ Période logique
+Chaque exécution connaît l’intervalle qu’elle doit traiter. Le code s’appuie sur lui, ce qui permet de rejouer le passé. On paramètre une tâche par date pour la rejouer sur la bonne période.
+> WHERE modifie_le >= '{{ data_interval_start }}'
+>   AND modifie_le <  '{{ data_interval_end }}'
+@ catchup et backfill
+Le rattrapage exécute automatiquement les périodes manquées ; le remplissage rétroactif se demande sur une plage choisie.
+> catchup=False
+> # Airflow 2 : airflow dags backfill ventes -s 2026-01-01 -e 2026-01-31
+> # Airflow 3 : airflow backfill create --dag-id ventes --from-date … --to-date …
+@ retries et timeout
+On limite le nombre de nouveaux essais et la durée de chaque tâche, pour éviter qu’un blocage dure indéfiniment. Les reprises servent à absorber les pannes passagères.
+> retries=2, execution_timeout=timedelta(minutes=30)
+@ Pools et concurrence
+Un pool limite le nombre de tâches simultanées qui sollicitent une même ressource, comme une base fragile.
+> PythonOperator(task_id="api", python_callable=lire, pool="api_fournisseur")
+> max_active_runs=1
+@ TaskGroup
+Les groupes replient visuellement des tâches liées et clarifient les grands graphes.
+> with TaskGroup("controles") as controles:
+>     verifier_format >> verifier_volume
+@ Branchement
+Une tâche choisit quelle suite exécuter selon une condition ; les autres branches sont ignorées.
+> @task.branch
+> def choisir(n: int): return "charger" if n > 0 else "rien_a_faire"
+@ Jeux de données
+Un graphe peut démarrer quand un autre a mis à jour une donnée, au lieu de supposer une heure. Airflow 3 appelle ces jeux de données des « assets ».
+> ventes = Dataset("s3://lac/ventes")
+> # producteur : outlets=[ventes] ; consommateur : schedule=[ventes]
+@ Alertes et SLA
+On prévient l’équipe des échecs et des retards sur les échéances promises. Un engagement de délai fixe l’heure à partir de laquelle on alerte.
+> on_failure_callback=prevenir
+> alerte : « ventes non prêtes à 7 h »
+@ Tests de DAG
+Un test charge tous les graphes pour détecter les erreurs d’importation et les cycles avant le déploiement.
+> def test_chargement():
+>     sac = DagBag()
+>     assert sac.import_errors == {}
+? Comment rendre idempotente une tâche qui charge les ventes du jour ?
+= Supprimer les lignes de la période logique avant de les réinsérer, dans une transaction.
+? Un capteur bloque des workers pendant des heures. Quel réglage ?
+= Le mode reschedule, qui libère le worker entre deux vérifications, avec un délai maximal.
+? Pourquoi utiliser un pool pour un appel à une API limitée ?
+= Il borne le nombre d’appels simultanés et évite de dépasser la limite du fournisseur.
+=== 4
+@ models
+Un modèle dbt est un fichier contenant une requête SELECT ; dbt crée la table ou la vue correspondante. Un modèle dbt décrit donc une transformation écrite en SQL.
+> -- models/ventes_propres.sql
+> select id, upper(ville) as ville, montant from {{ ref('stg_ventes') }}
+@ sources et ref
+Les tables d’origine se déclarent comme sources et les autres modèles s’appellent par référence. dbt en déduit l’ordre d’exécution. La fonction ref déclare une dépendance vers un autre modèle.
+> select * from {{ source('caisse', 'ventes') }}
+> select * from {{ ref('ventes_propres') }}
+@ dbt run / test / build
+La première commande construit les modèles, la deuxième vérifie les tests, la troisième fait les deux dans l’ordre et s’arrête en cas d’échec.
+> dbt build --select ventes_propres+
+@ profiles
+Ce fichier contient les connexions et la cible, développement ou production, sans les placer dans le projet.
+> boutique:
+>   target: dev
+>   outputs: { dev: { type: postgres, schema: dev_aina } }
+@ view, table, incremental, ephemeral
+Une vue est recalculée à la lecture, une table est stockée, un modèle incrémental n’ajoute que le nouveau, un modèle éphémère est inséré dans les requêtes qui l’utilisent.
+> {{ config(materialized='table') }}
+@ unique_key
+Dans un modèle incrémental, cette clé indique quelles lignes mettre à jour au lieu de les dupliquer. L’intérêt d’un modèle incrémental est de ne traiter que les données nouvelles.
+> {{ config(materialized='incremental', unique_key='id') }}
+> {% if is_incremental() %}
+> where modifie_le > (select max(modifie_le) from {{ this }})
+> {% endif %}
+@ snapshots
+Ils conservent les versions successives d’une table dont les lignes changent, avec des dates de validité.
+> snapshots:
+>   - name: clients_historique
+>     relation: source('caisse', 'clients')
+>     config: { unique_key: id, strategy: timestamp, updated_at: modifie_le }
+@ Tests
+Les tests génériques vérifient l’unicité, la présence, les références entre tables et les valeurs autorisées.
+> columns:
+>   - name: id
+>     data_tests: [unique, not_null]
+>   - name: statut
+>     data_tests: [{ accepted_values: { values: ['payee', 'annulee'] } }]
+@ Tests personnalisés
+Une requête qui renvoie les lignes fautives constitue un test : il réussit quand elle ne renvoie rien.
+> -- tests/montants_positifs.sql
+> select * from {{ ref('ventes_propres') }} where montant < 0
+@ Jinja et macros
+Le langage de gabarit permet des boucles et des fonctions réutilisables dans le SQL.
+> {% macro ttc(colonne) %} round({{ colonne }} * 1.2) {% endmacro %}
+> select {{ ttc('montant') }} as montant_ttc from …
+@ seeds
+De petits fichiers de référence versionnés, comme une liste de villes, se chargent en tables.
+> seeds/villes.csv
+> dbt seed
+@ docs generate
+La commande produit un site décrivant les modèles, leurs colonnes et le graphe de leurs dépendances.
+> dbt docs generate && dbt docs serve
+? Écrivez un modèle qui totalise les ventes propres par ville.
+= On référence le modèle précédent.
+> select ville, sum(montant) as total
+> from {{ ref('ventes_propres') }}
+> group by ville
+? Quels tests mettre sur la clé d’une table de clients ?
+= unique et not_null, et un test relationships sur les tables qui la référencent.
+? Quand choisir un modèle incrémental ?
+= Quand la table est grosse et que seules les lignes nouvelles ou modifiées ont besoin d’être recalculées.
+=== 5
+@ Complétude, unicité, validité
+Les données attendues sont-elles présentes, sans répétition et conformes au format prévu ?
+> téléphone présent ; une seule ligne par commande ; date au bon format
+@ Cohérence, exactitude, fraîcheur
+Les systèmes disent-ils la même chose, les valeurs reflètent-elles la réalité, et sont-elles assez récentes ?
+> total caisse = total entrepôt ; données de la veille avant 7 h
+@ Règles à l'entrée
+Vérifier dès l’arrivée évite de propager une erreur dans toutes les tables et tous les rapports.
+> if df["montant"].lt(0).any(): raise DonneesInvalides("montant négatif")
+@ Rapprochement
+On compare les nombres de lignes et les totaux entre la source et la destination après chaque chargement.
+> SELECT COUNT(*), SUM(montant) FROM staging.ventes;
+> SELECT COUNT(*), SUM(montant) FROM entrepot.ventes WHERE jour = :jour;
+@ Seuils
+Un écart léger déclenche un avertissement ; un écart grave bloque la publication. Devant une anomalie critique, il faut bloquer et alerter.
+> > 0,5 % de lignes rejetées : avertir ; > 5 % : arrêter
+@ Quarantaine
+Les lignes douteuses sont placées à part avec le motif, pour être corrigées puis réintégrées.
+> INSERT INTO quarantaine SELECT *, 'client inconnu' FROM staging WHERE client_id IS NULL;
+@ Schéma
+Le contrat de données liste les colonnes, leurs types, leur sens et les valeurs autorisées entre producteur et consommateur. Un contrat de données est un accord sur le format et les règles des données.
+> colonnes: { id: integer (unique), montant: integer >= 0, jour: date }
+@ Évolution
+Ajouter une colonne facultative ne casse rien ; en supprimer ou en changer le sens doit être annoncé, daté et versionné.
+> v2 : ajout de « devise » (facultative) — v1 maintenue 3 mois
+@ Outils
+Des tests dbt ou la bibliothèque Great Expectations automatisent les contrôles et produisent un rapport.
+> expect_column_values_to_not_be_null("id")
+> expect_column_values_to_be_between("montant", min_value=0)
+? Quelle requête repère les commandes en double ?
+= Regrouper par la clé et garder les groupes de plus d’une ligne.
+> SELECT numero, COUNT(*) FROM ventes GROUP BY numero HAVING COUNT(*) > 1;
+? Le total chargé diffère de la source. Que faire avant publication ?
+= Bloquer la publication, rechercher les lignes manquantes ou en double et recharger la période après correction.
+? Un producteur veut renommer une colonne. Quelle démarche ?
+= Annoncer le changement, publier la nouvelle colonne en gardant l’ancienne pendant une période, puis la retirer.
+=== 6
+@ Orchestration
+Un graphe paramétré relie l’extraction, la transformation, les contrôles et la publication, avec reprises et alertes.
+> extraire >> charger_brut >> transformer >> tester >> publier
+@ Transformation
+Les règles métier sont écrites dans des modèles versionnés dont les tests s’exécutent à chaque passage.
+> dbt build --target prod
+@ Conteneurs
+L’environnement complet démarre à l’identique sur n’importe quel poste. Les versions des outils sont fixées dans les fichiers du projet.
+> docker compose up -d --wait
+@ Reprise
+On interrompt volontairement le traitement puis on vérifie qu’il se termine correctement après relance. La reprise se prouve en provoquant une panne contrôlée.
+> arrêter la base pendant le chargement → relancer → comparer les totaux
+@ Idempotence
+Deux exécutions de la même période doivent donner exactement le même contenu. C’est la condition pour relancer sans risque.
+> SELECT COUNT(*), SUM(montant) … avant et après la seconde exécution
+@ Documentation
+Le schéma montre les flux ; le guide explique l’installation, le lancement et le dépannage.
+> README : démarrage en 3 commandes + tableau des pannes courantes
+@ Tests de qualité
+Un contrôle en échec empêche la mise à disposition des données au lieu de les publier fausses. Les données ne sont publiées qu’après la réussite des tests.
+> si dbt test échoue → la tâche « publier » ne s’exécute pas
+? Décrivez la preuve d’idempotence à fournir pour le projet.
+= Exécuter deux fois la même période et montrer que le nombre de lignes et les totaux restent identiques.
+? Où placer la tâche de publication dans le graphe ?
+= Après les tests de qualité, pour qu’un échec la bloque.
+? Quelles commandes une personne doit-elle lancer pour reproduire le projet ?
+= Récupérer le dépôt, renseigner les variables, démarrer les conteneurs puis déclencher le graphe, comme décrit dans le guide.

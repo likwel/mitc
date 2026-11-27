@@ -1,0 +1,185 @@
+=== 1
+@ Code
+Tout le code, y compris la préparation des données et la configuration, est suivi dans Git. Chaque modèle livré renvoie à un état précis du dépôt.
+> modele.version = "1.4.0" ; commit = "3f9c2ab"
+@ Données
+Les gros fichiers ne vont pas dans Git : on suit leur empreinte avec un outil dédié qui permet de retrouver la version exacte utilisée.
+> dvc add data/ventes.parquet
+> git add data/ventes.parquet.dvc && git commit -m "Données de novembre"
+@ Modèles
+Un registre conserve chaque modèle avec ses mesures, sa provenance et son statut : candidat, en service ou retiré. Le rôle d’un registre de modèles est de suivre les versions et leur statut.
+> churn v12 : candidat ; churn v11 : en production
+@ Dépendances figées
+Un fichier de verrouillage fixe la version exacte de chaque bibliothèque, directe ou indirecte.
+> pip-compile requirements.in      # ou uv lock
+@ Conteneur
+L’image embarque le système, les bibliothèques et le code : l’exécution est identique sur le poste et en production.
+> docker build -t churn:1.4.0 .
+@ Paramètres et métriques
+Chaque entraînement enregistre ses réglages, ses mesures et ses fichiers produits, pour comparer et justifier un choix.
+> with mlflow.start_run():
+>     mlflow.log_params(params); mlflow.log_metrics(scores)
+@ Graines
+On fixe les générateurs aléatoires pour limiter les écarts entre exécutions ; certains calculs parallèles peuvent encore varier.
+> random.seed(42); np.random.seed(42); torch.manual_seed(42)
+@ Pipeline
+Les étapes sont décrites avec leurs entrées et sorties ; une seule commande reconstruit le modèle et ne refait que ce qui a changé.
+> dvc repro        # préparer → entraîner → évaluer
+? Que faut-il pour reconstruire exactement un modèle livré il y a six mois ?
+= La version du code, l’empreinte des données, les dépendances figées, les paramètres et la graine, notés au registre.
+? Pourquoi un fichier requirements sans versions ne suffit-il pas ?
+= Les bibliothèques évoluent ; une installation ultérieure peut changer les résultats ou casser le code.
+? Quelle différence entre le suivi des essais et le registre de modèles ?
+= Le premier garde tous les essais et leurs mesures ; le second gère les versions retenues et leur statut de mise en service.
+=== 2
+@ En ligne
+Le modèle répond à chaque demande par une API en quelques millisecondes, pour des décisions immédiates.
+> POST /predire → { "score": 0.82 }
+@ Par lots
+Les scores sont calculés périodiquement pour tous les cas et enregistrés. C’est plus simple et suffisant si la décision peut attendre. On préfère le traitement par lots quand la réponse peut attendre.
+> chaque nuit : table scores_clients
+@ Embarqué
+Le modèle s’exécute sur le téléphone ou l’appareil, sans réseau et en gardant les données localement, avec des contraintes de taille.
+> export ONNX ou TensorFlow Lite, puis quantification
+@ Validation des entrées
+L’API refuse les données absentes, mal typées ou hors des plages connues, au lieu de produire un score absurde.
+> class Demande(BaseModel):
+>     age: int = Field(ge=18, le=110)
+>     montant: float = Field(ge=0)
+@ Santé et version
+Des adresses indiquent si le service répond et quelle version du modèle il utilise.
+> GET /sante → { "ok": true, "modele": "churn-1.4.0" }
+@ Latence
+On mesure le temps sous lequel passent 95 % des demandes, qui reflète mieux l’expérience que la moyenne.
+> objectif : p95 < 200 ms
+@ Canari, ombre, A/B
+Le canari sert une petite part du trafic ; en ombre, le nouveau modèle calcule sans influencer ; le test A/B compare les effets réels. Un déploiement progressif envoie d’abord une petite part du trafic, pour limiter l’impact d’un modèle défaillant.
+> ombre 1 semaine → canari 5 % → A/B → 100 %
+@ Retour arrière
+Revenir à la version précédente doit prendre quelques minutes, sans reconstruction. On garde l’ancien modèle pour revenir en arrière rapidement en cas de problème.
+> repointer « production » sur churn-1.3.2 dans le registre
+@ Cohérence des variables
+Les variables doivent être calculées de la même façon à l’entraînement et en service, sinon le modèle reçoit des données différentes de celles apprises.
+> une seule fonction construire_variables() partagée et testée
+? Des scores de relance sont utilisés chaque lundi. Quel mode de service ?
+= Par lots : un calcul hebdomadaire ou nocturne, plus simple et moins coûteux qu’une API.
+? Pourquoi déployer d’abord en ombre ?
+= Pour comparer les prédictions et la latence sur le trafic réel sans effet sur les utilisateurs.
+? Le score en service diffère de celui du carnet pour le même client. Cause probable ?
+= Les variables sont calculées différemment ; partager et tester le même code de préparation.
+=== 3
+@ Qualité des entrées
+On surveille la part de valeurs manquantes, les plages et les catégories inconnues, premiers signes d’un problème en amont.
+> âge manquant passé de 1 % à 30 % → alerte
+@ Dérive des données
+La répartition des entrées s’éloigne de celle de l’entraînement. Un indice comme le PSI chiffre cet écart. La dérive des données est un changement de distribution des entrées : la distribution en production s’éloigne de celle de l’entraînement.
+> PSI = Σ (actuel − référence) × ln(actuel / référence)
+> repère courant : < 0,1 stable ; > 0,25 changement important
+@ Dérive de concept
+Le lien entre les entrées et la réponse évolue : les mêmes caractéristiques n’annoncent plus le même comportement.
+> une nouvelle offre change les raisons de résiliation
+@ Performance
+Quand la réponse réelle devient connue, on mesure les erreurs sur les prédictions passées, parfois plusieurs semaines après.
+> prédictions de septembre évaluées en novembre
+@ Métier
+On suit le résultat attendu par l’entreprise : un modèle précis qui n’améliore rien ne sert pas. On suit l’indicateur métier car la finalité peut se dégrader malgré de bonnes métriques techniques.
+> taux de clients retenus parmi les signalés
+@ Seuils
+Chaque alerte a une limite, un responsable et une action prévue. Une alerte sans action associée finit par être ignorée.
+> PSI > 0,25 → data scientist de permanence → analyser sous 48 h
+@ Tableau de bord
+Il montre l’évolution du volume, des entrées, des scores et des performances pour voir les tendances avant la panne.
+> score moyen par jour et par version
+@ Journal des prédictions
+On enregistre les entrées utiles, le score et la version, avec une durée de conservation limitée et sans données superflues.
+> {id_pseudonyme, variables, score, version, date}
+? Les entrées ont changé mais la vérité n’arrive que dans deux mois. Que surveiller en attendant ?
+= La dérive des entrées et des scores, la qualité des données et des indicateurs métier intermédiaires.
+? Quelle différence entre dérive des données et dérive de concept ?
+= La première modifie la répartition des entrées ; la seconde modifie la relation entre entrées et réponse.
+? Rédigez une alerte exploitable.
+= Par exemple : « PSI du revenu > 0,25 sur 7 jours — responsable : Tojo — vérifier la source puis décider d’un réentraînement. »
+=== 4
+@ Ingestion, contrôle, entraînement, évaluation, livraison
+La chaîne enchaîne automatiquement les étapes, chacune ne démarrant que si la précédente a réussi.
+> données → validation → entraînement → comparaison → registre → déploiement
+@ Orchestrateur
+Un outil planifie les étapes, gère les reprises et montre l’historique et les journaux.
+> ingerer >> valider >> entrainer >> evaluer >> publier
+@ Données valides
+Des contrôles bloquent l’entraînement si le volume, le schéma ou les valeurs sont anormaux. Avant la promotion, deux vérifications : qualité des données et performances.
+> si lignes < 0,8 × moyenne ou colonnes manquantes : arrêt
+@ Meilleur que l'actuel
+Le candidat est comparé au modèle en service sur le même jeu récent et n’est promu que s’il apporte un gain suffisant. Un modèle est promu s’il passe les contrôles et fait mieux. L’ancien modèle reste disponible pour revenir en arrière rapidement.
+> candidat F1 0,71 contre 0,70 : gain requis 0,02 → refusé
+@ Tests
+Avant promotion, on vérifie les performances par groupe et l’absence de recul sur les cas critiques.
+> assert rappel_groupe_min >= 0.60
+@ Approbation
+Pour les décisions sensibles, une personne examine le rapport et autorise la mise en service.
+> étape manuelle : validation du responsable métier
+@ Calendrier, dérive, nouveaux labels
+Le réentraînement se déclenche à date fixe, quand les données changent ou quand assez de réponses réelles sont disponibles.
+> mensuel, ou PSI > 0,25, ou 5 000 nouveaux résultats
+? Quelle porte empêche un modèle moins bon d’être livré ?
+= La comparaison avec le modèle en service sur un jeu récent, avec un gain minimal exigé.
+? Pourquoi ne pas réentraîner automatiquement sans contrôle ?
+= Des données défectueuses produiraient un mauvais modèle mis en service sans que personne ne le voie.
+? Proposez deux déclencheurs de réentraînement.
+= Une dérive mesurée au-delà du seuil et l’arrivée d’un volume suffisant de nouvelles réponses réelles.
+=== 5
+@ Fiche modèle
+Elle indique à quoi sert le modèle, avec quelles données il a été construit, ses performances et les usages déconseillés. Une fiche modèle contient au minimum : usage prévu, performances et limites.
+> usage : prioriser les relances ; interdit : refuser un service
+@ Fiche de données
+Elle décrit l’origine, la collecte, les populations représentées et les biais connus du jeu de données.
+> clients urbains surreprésentés
+@ Métriques par groupe
+On mesure les erreurs séparément pour les groupes concernés et l’on suit les écarts dans le temps.
+> rappel : hommes 0,74 ; femmes 0,61 → écart à corriger
+@ Explications
+Le niveau de détail s’adapte à la personne : technique pour l’équipe, simple et utile pour la personne concernée.
+> « Votre demande est signalée surtout à cause de retards récents. »
+@ Recours humain
+Une personne affectée peut demander qu’un humain réexamine la décision avec les informations qu’elle apporte. Le recours humain sert à corriger une décision erronée ou injuste.
+> formulaire de contestation, réponse sous 10 jours
+@ Vie privée
+On ne collecte que les données nécessaires, on les protège et on limite leur durée de conservation.
+> supprimer la date de naissance si la tranche d’âge suffit
+@ Responsable
+Une personne nommée répond du modèle, de sa surveillance et de son retrait. Son nom et son contact figurent dans la fiche du modèle.
+> responsable : Voahangy — revue trimestrielle
+? Citez quatre rubriques d’une fiche modèle.
+= Usage prévu, données utilisées, performances (dont par groupe) et limites ou usages interdits.
+? Un écart de rappel apparaît entre deux groupes. Premières actions ?
+= Vérifier la représentation et la qualité des données, analyser les erreurs, puis corriger ou restreindre l’usage.
+? Pourquoi prévoir un recours humain ?
+= Un modèle se trompe et ignore des circonstances particulières ; la personne doit pouvoir faire réexaminer la décision.
+=== 6
+@ Reproductibilité, déploiement, surveillance
+Le projet final réunit la reconstruction du modèle, sa mise en service contrôlée et le suivi de son comportement.
+> dvc repro → image → API → tableau de bord
+@ Démonstration
+On provoque une dérive avec des données modifiées et l’on montre l’alerte, l’analyse et la réaction. On prouve que la surveillance fonctionne en provoquant une dérive contrôlée.
+> revenu multiplié par 1,5 → alerte PSI → réentraînement ou retour arrière
+@ Documentation
+Elle décrit qui fait quoi et comment réagir à chaque alerte. Elle est assez précise pour une personne qui découvre le système.
+> alerte latence → vérifier la santé → redémarrer → prévenir
+@ Portes de qualité
+La promotion d’un modèle exige des conditions écrites et vérifiées automatiquement. Avant la promotion, on vérifie deux choses : qualité des données et performances.
+> données valides, gain ≥ 0,02, tests d’équité réussis
+@ Surveillance
+On suit à la fois la dérive des entrées, la performance dès que la vérité arrive et l’effet sur l’indicateur métier.
+> PSI quotidien, F1 mensuel, taux de rétention
+@ Retour arrière
+La procédure est écrite et essayée pendant le projet, avec son temps d’exécution mesuré.
+> retour à la version précédente en moins de 5 minutes
+@ Responsabilité
+La fiche du modèle accompagne la livraison et désigne la personne responsable. Elle sait quand et comment retirer le modèle du service.
+> fiche publiée dans le registre avec le contact
+? Scénarisez la démonstration d’une dérive en trois étapes.
+= Injecter des données modifiées, montrer l’alerte et le diagnostic, puis appliquer le retour arrière ou le réentraînement contrôlé.
+? Quelles conditions écrire pour promouvoir un modèle ?
+= Données validées, gain minimal face au modèle actuel, tests d’équité et de non-régression réussis, approbation si sensible.
+? Comment prouver que le retour arrière fonctionne ?
+= L’exécuter pendant la démonstration et vérifier la version annoncée par le point de santé.

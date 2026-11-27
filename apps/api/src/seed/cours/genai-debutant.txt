@@ -1,0 +1,257 @@
+=== 1
+@ IA, machine learning, deep learning
+L’intelligence artificielle désigne tout programme qui accomplit des tâches jugées intelligentes. L’apprentissage automatique en est une partie : le programme apprend à partir d’exemples. L’apprentissage profond utilise pour cela de grands réseaux de neurones.
+> IA ⊃ machine learning ⊃ deep learning
+> filtre anti-spam appris sur des e-mails : machine learning
+@ IA générative
+Cette famille de modèles crée un contenu nouveau à partir d’une demande : un texte, une image, une voix ou un programme. Le résultat ressemble à ce que le modèle a appris, sans être forcément exact.
+> demande : « Rédige une annonce pour un café de montagne »
+> résultat : un texte original à relire
+@ LLM
+Un grand modèle de langage a appris à prédire la suite d’un texte à partir d’énormes quantités d’écrits. Il peut ainsi répondre, résumer, traduire ou programmer.
+> « Le petit-déjeuner est le premier » → « repas de la journée »
+@ Token
+Le modèle découpe le texte en petits morceaux appelés tokens : un mot court, une partie de mot ou un signe. La longueur et le prix se comptent en tokens. Un token est un morceau de texte traité par le modèle.
+> « formations » peut compter pour deux tokens : form + ations
+> repère approximatif : 100 tokens ≈ 60 à 75 mots en français
+@ Fenêtre de contexte
+C’est la quantité maximale de texte que le modèle peut prendre en compte à la fois : consignes, documents, conversation et réponse. Au-delà, il faut résumer ou découper.
+> un long contrat + une question + la réponse doivent tenir dans la fenêtre
+@ Entraînement / inférence
+L’entraînement est la phase, longue et coûteuse, pendant laquelle le modèle apprend. L’inférence est chaque utilisation du modèle déjà entraîné. Discuter avec lui ne le réentraîne pas sur le moment.
+> entraînement : une fois, par le fournisseur
+> inférence : à chaque question
+@ Température
+Ce réglage influence la variété des réponses. Une valeur basse donne des réponses régulières, utiles pour extraire des données ; une valeur plus haute diversifie les idées. Certains services ne le proposent pas.
+> température basse : classer un message
+> température haute : proposer dix slogans
+@ Hallucination
+Le modèle peut affirmer avec assurance un fait, une citation ou une référence qui n’existe pas. Le ton convaincant ne garantit rien : contrôlez les informations qui comptent. Une hallucination est une réponse fausse formulée avec assurance, autrement dit une réponse fausse présentée avec assurance.
+> demander une source, puis l’ouvrir et vérifier qu’elle dit bien cela
+@ Date de connaissance
+Un modèle a appris à partir de textes arrêtés à une certaine date. Sans accès à une recherche ou à vos documents, il ignore ce qui est arrivé après et peut répondre avec des informations dépassées.
+> « Quel est le prix actuel ? » → exige une source à jour
+@ Biais
+Les données d’apprentissage reflètent des préjugés et des déséquilibres que le modèle peut reproduire. Vérifiez que les réponses traitent équitablement les personnes et les groupes.
+> demander des exemples variés et relire les stéréotypes
+@ Calculs
+Un modèle de langage peut se tromper dans un calcul, surtout long. Demandez le détail, ou faites calculer par un tableur ou un programme.
+> « Écris la formule de tableur » puis laissez le tableur calculer
+@ Confidentialité
+Ce que vous saisissez est transmis au service, qui peut le conserver selon ses conditions. Lisez-les et n’envoyez pas d’informations sensibles sans autorisation.
+> remplacer les noms réels par « Client A »
+@ Vérifier
+Traitez la réponse comme le brouillon d’un assistant : relisez, contrôlez les faits, les chiffres et les noms auprès de sources fiables avant de les utiliser.
+> fait important → source officielle ou document d’origine
+? Un assistant cite une loi avec un numéro précis. Que faites-vous avant de l’utiliser ?
+= Vérifier le texte à la source officielle : le numéro ou le contenu peut avoir été inventé.
+? Pourquoi un modèle peut-il ignorer un événement récent ?
+= Ses connaissances s’arrêtent à une date ; sans recherche ni document fourni, il ne le connaît pas.
+? Quel réglage et quelle précaution pour extraire des montants de factures ?
+= Une température basse, un format imposé et la vérification des montants sur les originaux.
+=== 2
+@ Rôle
+Indiquer qui doit répondre oriente le vocabulaire, le niveau et les priorités de la réponse.
+> « Tu es conseiller dans une banque et tu t’adresses à un nouveau client. »
+@ Contexte
+Le modèle ne connaît pas votre situation. Donnez le public, le but, ce qui a déjà été fait et les informations utiles. Ce qui améliore le plus souvent un prompt : préciser le contexte et le format attendu. C’est le contexte et le format attendu qui orientent la réponse.
+> « Notre boutique vend du café ; les clients sont des restaurants de Tana. »
+@ Tâche
+Demandez l’action avec un verbe précis et un seul objectif principal : rédiger, résumer, comparer, classer, corriger.
+> vague : « Fais quelque chose avec ce texte »
+> précis : « Résume ce texte en cinq points pour la direction »
+@ Format
+Décrivez la forme attendue : longueur, structure, tableau, ton, langue. La réponse devient directement utilisable.
+> « Un tableau à trois colonnes : produit, avantage, prix. »
+@ Contraintes
+Précisez les limites et expliquez leur raison, ce qui aide le modèle à les appliquer intelligemment.
+> « Évite le jargon, car les lecteurs découvrent le sujet. »
+@ Zéro exemple
+On donne seulement la consigne. C’est suffisant pour les tâches courantes bien décrites.
+> « Traduis ce message en anglais, ton poli. »
+@ Quelques exemples
+Montrer deux ou trois paires entrée et réponse fait comprendre le format et les cas limites mieux qu’une longue description. Variez les exemples pour éviter qu’ils soient imités trop fidèlement.
+> « Livraison rapide, merci » → positif
+> « Colis abîmé » → négatif
+> « Le colis est arrivé » → ?
+@ Étapes
+Demander de procéder dans l’ordre, ou de raisonner avant de conclure, améliore les tâches complexes et rend la vérification possible.
+> « 1. Liste les dépenses. 2. Calcule le total. 3. Compare au budget. »
+@ Délimiteurs
+Des balises ou des séparateurs montrent où commence le document à traiter et évitent qu’il soit pris pour une consigne.
+> <document>
+> texte du contrat
+> </document>
+> « Résume le document ci-dessus. »
+@ Chaînage
+On découpe un grand travail en plusieurs demandes, la réponse de l’une servant à la suivante. Chaque étape se contrôle séparément. Le chaînage consiste à enchaîner des étapes, chaque réponse nourrissant la suivante.
+> plan → validation → rédaction → relecture
+@ Itération
+La première réponse sert de base : dites ce qui ne convient pas et pourquoi, plutôt que de recommencer de zéro.
+> « Raccourcis de moitié et garde les deux exemples chiffrés. »
+@ Question en retour
+Invitez le modèle à demander ce qui lui manque avant de produire, pour éviter les suppositions.
+> « Pose-moi jusqu’à trois questions avant de rédiger. »
+@ Cas d'essai
+Un prompt réussi sur un exemple peut échouer sur un autre. Essayez des entrées ordinaires, longues, vides ou piégeuses.
+> message normal · message hors sujet · message dans une autre langue
+@ Bibliothèque
+Conservez les prompts efficaces avec leur usage et un exemple de résultat, pour les réutiliser et les améliorer en équipe.
+> « Réponse à une réclamation » — version 3 — testé sur 12 messages
+? Complétez le prompt « Écris un e-mail » avec rôle, contexte et format.
+= Par exemple :
+> « Tu es responsable commercial. Un client restaurateur n’a pas reçu sa livraison.
+> Écris un e-mail d’excuse de moins de 120 mots avec une solution et un délai. »
+? Comment faire classer des messages en trois catégories de façon régulière ?
+= Définir les catégories, donner un exemple de chacune, prévoir « autre » et imposer de répondre par le seul nom de la catégorie.
+? La réponse est trop longue. Que demander ?
+= Itérer : préciser la longueur, ce qu’il faut garder et à quoi servira le texte.
+=== 3
+@ ChatGPT, Claude, Gemini, Copilot
+Ces assistants dialoguent en langage courant pour rédiger, résumer, traduire ou analyser. Leurs capacités et leurs conditions diffèrent et évoluent : essayez-les sur vos tâches.
+> « Résume ces notes de réunion en décisions et actions. »
+@ Fichiers
+Beaucoup d’outils lisent des documents, des tableaux ou des photos joints. Vérifiez qu’ils ont bien lu toutes les pages et les bons chiffres.
+> « Dans ce tableau, quelles sont les trois dépenses les plus élevées ? »
+@ Recherche web
+Avec la recherche, l’assistant s’appuie sur des pages récentes et indique ses sources. Ouvrez-les : un résumé peut déformer le contenu.
+> « Donne les sources et leur date. »
+@ Images
+La génération d’images suit mieux une description précise du sujet, du style, du cadrage et de la lumière.
+> « Panier de vanille sur une table en bois, photo vue de dessus, lumière douce du matin »
+@ Audio
+Des outils transforment un texte en voix, ou transcrivent un enregistrement. Demandez l’accord des personnes avant d’enregistrer ou d’imiter une voix.
+> réunion enregistrée → transcription → compte rendu relu
+@ Vidéo
+La génération vidéo produit surtout des séquences courtes ; le montage assisté sous-titre et découpe. Prévoyez des retouches et vérifiez la cohérence.
+> script → scènes → voix → sous-titres
+@ Code
+Les assistants expliquent un programme, proposent des fonctions et repèrent des erreurs. Le code proposé se teste avant usage.
+> « Explique cette formule ligne par ligne. »
+@ Tâche
+Choisissez l’outil selon le résultat voulu : texte long, image, transcription ou analyse de tableau ne demandent pas les mêmes capacités. Pour comparer deux outils, essayez-les avec la même demande et les mêmes critères.
+> compte rendu : transcription puis résumé
+@ Données
+Avant d’envoyer un document, sachez s’il est conservé, où, combien de temps et s’il sert à entraîner des modèles.
+> lire la politique de l’offre utilisée ; préférer l’offre validée par l’entreprise
+@ Coût et limites
+Les offres gratuites limitent le nombre de demandes, la taille des fichiers ou les modèles. Comparez le prix au temps gagné.
+> 20 comptes rendus par mois : l’offre gratuite suffit-elle ?
+@ Droits
+Les conditions d’usage précisent ce que vous pouvez faire des contenus produits, notamment à des fins commerciales. Évitez d’imiter une marque ou un artiste. Avant un usage professionnel, vérifiez les conditions sur les données et les droits.
+> vérifier la licence avant d’imprimer une affiche
+? Quel enchaînement pour produire un compte rendu à partir d’un enregistrement ?
+= Obtenir l’accord, transcrire, demander un résumé avec décisions et actions, puis relire en comparant.
+? Rédigez une demande d’image précise pour une affiche de café.
+= Sujet, style, cadrage et lumière :
+> « Tasse de café fumante sur fond de collines, illustration à plats de couleurs, format vertical, espace libre en haut pour le titre »
+? Que vérifier avant de joindre un fichier clients à un assistant ?
+= Que l’outil est autorisé, les conditions de conservation et la nécessité des données ; sinon anonymiser.
+=== 4
+@ No-code
+Ces outils permettent d’assembler des automatisations en reliant des blocs, sans écrire de programme. La logique reste à concevoir avec rigueur.
+> formulaire → tableur → e-mail de confirmation
+@ Déclencheur
+C’est l’événement qui lance le flux : un message reçu, une ligne ajoutée, une heure précise.
+> « chaque lundi à 8 h » ou « nouveau formulaire reçu »
+@ Action
+Chaque étape accomplit une opération : lire, créer, envoyer, résumer avec un modèle.
+> résumer le message → l’ajouter au tableur
+@ Condition
+Elle oriente le déroulement selon une valeur, par exemple pour traiter à part les demandes urgentes.
+> si catégorie = « urgent » → prévenir le responsable ; sinon → file normale
+@ Variable
+Une donnée issue d’une étape est réutilisée dans les suivantes, par exemple l’adresse de l’expéditeur.
+> « Bonjour {{prenom}}, nous avons reçu votre demande. »
+@ n8n
+Cet outil dessine les flux sous forme de nœuds reliés. On peut l’installer sur son propre serveur et garder la maîtrise des données.
+> nœud Webhook → nœud IA → nœud E-mail
+@ Zapier
+Ce service en ligne relie rapidement des applications courantes grâce à des connecteurs prêts à l’emploi, selon un tarif lié à l’usage.
+> « quand un paiement arrive, ajouter une ligne dans le tableur »
+@ Assistants personnalisés
+On configure un assistant avec des consignes permanentes et des documents de référence, pour des réponses cohérentes sur un sujet.
+> consignes : « Réponds à partir du guide interne ; sinon, dis que tu ne sais pas. »
+@ Test
+Essayez le flux avec des données inventées et des cas limites avant de le brancher sur de vraies personnes.
+> adresse de test, message vide, pièce jointe absente
+@ Erreurs
+Une étape peut échouer : service indisponible, donnée manquante. Prévoyez d’être prévenu et de pouvoir relancer.
+> si échec → message à l’équipe avec le lien de l’exécution
+@ Validation humaine
+Pour tout message externe ou décision sensible, une personne relit et approuve avant l’envoi. Gardez une validation humaine avant d’envoyer ou de supprimer.
+> brouillon créé → approbation → envoi
+@ Quotas
+Les services limitent le nombre d’exécutions ou d’appels. Surveillez la consommation pour éviter les arrêts et les dépassements.
+> 750 exécutions par mois autorisées, 620 utilisées
+? Décrivez le flux qui répond à un formulaire de contact avec relecture.
+= Déclencheur formulaire, brouillon rédigé par l’IA, approbation d’une personne, envoi puis enregistrement dans un tableur.
+? Que se passe-t-il si le service d’e-mail est indisponible, et comment le prévoir ?
+= L’étape échoue ; activer les nouveaux essais et une alerte, et garder la demande pour la relancer.
+? Pourquoi tester avec des données fictives ?
+= Pour éviter d’envoyer des messages erronés à de vraies personnes et de manipuler leurs données.
+=== 5
+@ Transparence
+Dites quand un contenu ou une réponse est produit avec l’IA, surtout lorsque la personne croit parler à un humain.
+> « Réponse préparée avec un assistant, relue par Hery. »
+@ Équité
+Comparez les résultats selon les personnes et les groupes : un tri de candidatures peut reproduire des discriminations. Les réponses d’une IA sont-elles neutres ? Non, elles peuvent porter des biais.
+> deux profils identiques sauf le prénom doivent obtenir le même avis
+@ Responsabilité
+L’outil propose, une personne identifiée décide et répond des conséquences. On ne renvoie pas la faute à la machine.
+> la personne signataire vérifie et assume la réponse envoyée
+@ Personnelles
+Noms, contacts, santé ou salaires identifient des personnes et sont protégés. Ne les saisissez pas sans autorisation ni nécessité.
+> remplacer « Rabe Jean, 034… » par « Salarié 1 »
+@ Confidentielles
+Contrats, résultats ou codes internes ne vont que dans les outils approuvés par l’organisation. Que faire d’une donnée confidentielle ? La règle est de la garder hors des outils non autorisés : ne pas les saisir dans un outil non autorisé.
+> liste interne des outils autorisés à consulter avant tout envoi
+@ Anonymiser
+Retirez les noms, numéros et détails qui permettraient de reconnaître quelqu’un, y compris par recoupement.
+> « la seule comptable de l’agence de Nosy Be » reste identifiable
+@ Droit d'auteur
+Un contenu généré peut ressembler à une œuvre existante. Citez vos sources, respectez les licences et ne présentez pas le travail d’autrui comme le vôtre.
+> vérifier un slogan avant de l’exploiter commercialement
+@ Désinformation
+Des images, des voix et des vidéos truquées paraissent authentiques. Vérifiez l’origine avant de croire ou de partager.
+> chercher la source première et d’autres médias fiables
+@ Hameçonnage
+L’IA permet de rédiger des messages frauduleux sans fautes et personnalisés. Méfiez-vous des demandes urgentes d’argent ou d’identifiants et confirmez par un autre canal.
+> « Virement urgent » reçu du directeur → rappeler au numéro connu
+@ Mots de passe
+Ne collez jamais de mot de passe, de clé ou de code de validation dans une conversation. S’il l’a été, changez-le.
+> remplacer par « [MOT_DE_PASSE] » avant d’envoyer un extrait
+? Vous recevez un message vocal du directeur demandant un virement immédiat. Que faire ?
+= Ne rien exécuter, le rappeler par un numéro connu et signaler la tentative.
+? Comment utiliser un assistant sur des évaluations de salariés ?
+= Seulement avec un outil approuvé, en retirant les identités, et en laissant la décision à une personne.
+? Faut-il signaler qu’un assistant a rédigé la réponse à un client ?
+= Oui quand c’est pertinent, en indiquant qu’une personne l’a relue et reste responsable.
+=== 6
+@ Problème
+Choisissez une tâche fréquente, pénible et dont on peut mesurer le temps ou la qualité.
+> répondre à 30 demandes de devis par semaine, 10 minutes chacune
+@ Solution
+Selon le besoin, un assistant dialogue avec la personne, tandis qu’un flux enchaîne des étapes sans intervention jusqu’à la validation.
+> assistant interne de réponse, ou flux formulaire → brouillon → validation
+@ Données
+Listez les documents et informations utilisés, vérifiez qu’ils sont à jour et que vous avez le droit de les utiliser.
+> catalogue 2026 et conditions de vente validées
+@ Cas normaux et pièges
+Préparez des demandes habituelles et des cas difficiles, avec la réponse attendue pour chacun. Un assistant se teste avec des cas variés, dont des pièges.
+> demande claire · incomplète · hors sujet · injure · autre langue
+@ Gain
+Comparez avant et après sur des tâches réelles : temps passé, erreurs et satisfaction.
+> 10 minutes → 3 minutes par réponse, relecture comprise
+@ Limites
+Décrivez les situations où l’outil doit s’arrêter et transmettre à une personne.
+> réclamation, remise exceptionnelle, information absente des documents
+@ Présentation
+Montrez un cas réussi et un cas qui échoue, puis les précautions prises. Une démonstration honnête inspire confiance.
+> démonstration de 5 minutes avec un exemple réel anonymisé
+? Choisissez un problème et donnez sa mesure de réussite.
+= Par exemple : résumer les comptes rendus hebdomadaires ; réussite si le temps passe de 30 à 10 minutes sans décision oubliée.
+? Citez cinq cas d’essai pour un assistant de réponse client.
+= Question courante, question incomplète, sujet hors catalogue, client mécontent et demande de données personnelles.
+? Que dire des limites lors de la présentation ?
+= Les cas non couverts, les erreurs observées et la personne vers qui l’outil renvoie.
