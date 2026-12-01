@@ -19,6 +19,12 @@ import { prefersReducedMotion } from './motion';
  */
 export const SHEET_WIDTH = 720;
 const SEND_EVERY_MS = 100;
+/** Bandeau « Fin de la zone partagée », toujours présent en salle. */
+export const END_HEIGHT = 28;
+/** Après son arrivée, le formateur montre sa page à une salle qui n'en a pas. */
+const LEAD_MS = 400;
+/** Le temps que la page prenne sa taille (images, exemples) avant de retenir sa hauteur. */
+const SETTLE_MS = 1500;
 /** Après un geste, le défilement qui suit vient encore de la personne. */
 const GESTURE_MS = 600;
 const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
@@ -32,6 +38,8 @@ export interface Sharing {
   self: number;
   /** Faux : on regarde sans pouvoir agir. */
   control: boolean;
+  /** La salle n'a pas encore de page partagée : montrer la mienne. */
+  lead?: boolean;
   /** Hauteur de page commune à tous les écrans. */
   frame: number | null;
   cursors: (CursorState & { userId: number; name: string })[];
@@ -47,6 +55,8 @@ export function SharedReader({
   footer,
   jump,
   onSections,
+  resume,
+  onPosition,
 }: {
   lesson: ClassroomLesson;
   /** Null hors de la salle : lecture personnelle. */
@@ -59,6 +69,10 @@ export function SharedReader({
   jump?: { index: number; nonce: number } | null;
   /** Titres des sections de la leçon affichée. */
   onSections?: (titles: string[]) => void;
+  /** Hauteur à retrouver à l'ouverture (0 en haut, 1 en bas). */
+  resume?: { lessonId: number; ratio: number };
+  /** La leçon affichée et la hauteur atteinte, à retenir pour la prochaine fois. */
+  onPosition?: (lessonId: number, ratio: number) => void;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -68,7 +82,8 @@ export function SharedReader({
   // Hors de la salle, la page s'ajuste à un petit écran pour rester lisible.
   const sheetWidth = !sharing && box.width < SHEET_WIDTH ? box.width : SHEET_WIDTH;
   const scale = Math.min(1.3, box.width / sheetWidth);
-  const ownFrame = box.height / scale;
+  // En salle, le bas est réservé au bandeau de fin : il se voit sur tous les écrans.
+  const ownFrame = Math.max(0, box.height - (sharing ? END_HEIGHT : 0)) / scale;
   const frame = sharing?.frame ? Math.min(sharing.frame, ownFrame) : ownFrame;
   // Dans la salle, chacun montre exactement le même passage.
   const visible = sharing && box.height ? Math.floor(frame * scale) : null;
@@ -89,6 +104,18 @@ export function SharedReader({
   const latest = useRef({ sharing, scale, lessonId: lesson.id });
   latest.current = { sharing, scale, lessonId: lesson.id };
 
+  // ---------- reprise là où l'on en était ----------
+  /** Hauteur à retrouver une fois la page mise en forme. */
+  const restoring = useRef<{ lessonId: number; ratio: number; until?: number } | null>(
+    resume?.ratio ? { ...resume } : null,
+  );
+  const ratio = useRef(resume?.lessonId === lesson.id ? resume.ratio : 0);
+  const shownLesson = useRef(lesson.id);
+  const remember = useRef(onPosition);
+  remember.current = onPosition;
+  const settled = useRef<number>(undefined);
+  useEffect(() => () => window.clearTimeout(settled.current), []);
+
   const inRoom = !!sharing;
   useEffect(() => {
     if (!inRoom || !box.height) return;
@@ -104,6 +131,8 @@ export function SharedReader({
   const dragging = useRef(false);
   const acting = () => dragging.current || Date.now() < gestureUntil.current;
   const gesture = (duration = GESTURE_MS) => {
+    // La personne prend la page en main : rien ne la déplace plus.
+    restoring.current = null;
     if (latest.current.sharing?.control) gestureUntil.current = Date.now() + duration;
   };
   useEffect(() => {
@@ -140,6 +169,12 @@ export function SharedReader({
     [lesson.id],
   );
 
+  /** Molette ou doigt : le geste est noté, et la position atteinte transmise. */
+  const moving = () => {
+    gesture();
+    publish();
+  };
+
   // ---------- la page partagée ----------
   const pending = useRef<number>(undefined);
   /** Place ma page comme la page partagée, une fois mes gestes terminés. */
@@ -167,11 +202,55 @@ export function SharedReader({
   useEffect(() => {
     if (scroller.current) scroller.current.scrollTop = 0;
     setOwnTabs([]);
+    if (shownLesson.current === lesson.id) return;
+    shownLesson.current = lesson.id;
+    restoring.current = null;
+    ratio.current = 0;
+    remember.current?.(lesson.id, 0);
   }, [lesson.id]);
+  // Sur petit écran, entrer en salle change la mise en page : la hauteur atteinte est gardée.
+  const laidOut = useRef(sheetWidth);
+  useLayoutEffect(() => {
+    if (laidOut.current === sheetWidth) return;
+    laidOut.current = sheetWidth;
+    if (ratio.current) restoring.current = { lessonId: lesson.id, ratio: ratio.current };
+  }, [sheetWidth, lesson.id]);
+  useEffect(() => {
+    const wanted = restoring.current;
+    if (!wanted) return;
+    // Une autre leçon, ou une page partagée, passe avant.
+    if (wanted.lessonId !== lesson.id || latest.current.sharing?.view?.lessonId === lesson.id) {
+      restoring.current = null;
+      return;
+    }
+    const area = scroller.current;
+    if (!area || !height || !box.height) return;
+    if (wanted.until === undefined) {
+      wanted.until = Date.now() + SETTLE_MS;
+      window.clearTimeout(settled.current);
+      settled.current = window.setTimeout(() => (restoring.current = null), SETTLE_MS);
+    }
+    area.scrollTop = wanted.ratio * height * scale;
+    ratio.current = wanted.ratio;
+  }, [height, scale, visible, box.height, lesson.id]);
   const sequence = sharing?.view?.seq;
   useEffect(() => follow(false), [sequence, follow]);
   // Un changement de taille ou de contenu (correction affichée) replace la page.
   useEffect(() => follow(true), [scale, height, visible, lesson.id, sharing?.control, follow]);
+
+  const lead = !!sharing?.lead;
+  const measured = box.height > 0;
+  useEffect(() => {
+    if (!lead || !measured) return;
+    const timer = window.setTimeout(() => {
+      const { sharing, scale } = latest.current;
+      sharing?.onView({
+        top: Math.max(0, (scroller.current?.scrollTop ?? 0) / scale),
+        codeTabs: tabsRef.current,
+      });
+    }, LEAD_MS);
+    return () => window.clearTimeout(timer);
+  }, [lead, measured, lesson.id]);
 
   const tabs = {
     codeTabs: ownTabs,
@@ -249,6 +328,11 @@ export function SharedReader({
         style={{ height: visible ?? '100%' }}
         className={`shrink-0 overflow-x-hidden bg-white ${locked ? 'overflow-y-hidden' : 'overflow-y-auto'}`}
         onScroll={() => {
+          const area = scroller.current;
+          if (area && height && !restoring.current) {
+            ratio.current = Math.min(1, Math.max(0, area.scrollTop / (height * scale)));
+            remember.current?.(lesson.id, ratio.current);
+          }
           if (!sharing) return;
           // Sans la main, rien ne déplace la page (pas même le clavier).
           if (!sharing.control) return follow(true);
@@ -256,9 +340,10 @@ export function SharedReader({
           gesture(250);
           publish();
         }}
-        onWheel={() => gesture()}
+        // La page peut bouger avant que le geste soit annoncé : sa position est relue après lui.
+        onWheel={moving}
         onTouchStart={() => gesture()}
-        onTouchMove={() => gesture()}
+        onTouchMove={moving}
         onKeyDown={(event) => {
           // Dans le test, les flèches et l'espace choisissent une réponse.
           const typing = (event.target as HTMLElement).closest('input, button, textarea');
@@ -294,7 +379,9 @@ export function SharedReader({
             {/* Le code passe à la ligne : un défilement horizontal ne serait pas partagé. */}
             <article
               ref={sheet}
-              className={`space-y-6 pt-8 pb-40 [&_pre]:break-words [&_pre]:whitespace-pre-wrap ${sheetWidth < 560 ? 'px-4' : 'px-8'}`}
+              // En salle, une page intégrée ne reçoit pas le doigt : un glissement commencé
+              // sur elle déplacerait la page sans que le geste soit connu, ni donc transmis.
+              className={`space-y-6 pt-8 pb-40 [&_pre]:break-words [&_pre]:whitespace-pre-wrap ${sharing ? '[&_iframe]:pointer-events-none' : ''} ${sheetWidth < 560 ? 'px-4' : 'px-8'}`}
             >
               <header>
                 <p className="chip">
@@ -346,9 +433,18 @@ export function SharedReader({
           </div>
         </div>
       </div>
-      {visible !== null && box.height - visible > 28 && (
-        <p className="border-t border-dashed border-brand-300 px-4 py-1 text-center text-xs text-muted">
-          Fin de la zone partagée : tous les participants voient exactement la page ci-dessus.
+      {visible !== null && (
+        <p
+          className="flex shrink-0 items-center justify-center border-t border-dashed border-brand-300 px-4 text-xs text-muted"
+          style={{ height: END_HEIGHT }}
+        >
+          <span className="truncate">
+            Fin de la zone partagée
+            <span className="max-md:hidden">
+              {' '}
+              : tous les participants voient exactement la page ci-dessus.
+            </span>
+          </span>
         </p>
       )}
     </div>

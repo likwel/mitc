@@ -1,5 +1,8 @@
-import type { CourseCard, ModuleOutline } from '@formeo/shared';
+import type { CourseCard, ModuleOutline, PriceSummary } from '@formeo/shared';
 import type { Prisma } from '../../generated/prisma/client.js';
+import { avatarUrl } from '../../lib/avatar.js';
+import { billingOf } from '../payments/balance.js';
+import { followedFrom, type BillingRecord } from '../payments/followed.js';
 import { modulePrice, priceSummary } from './pricing.js';
 
 const byPosition = [
@@ -9,7 +12,7 @@ const byPosition = [
 
 export const courseCardInclude = {
   category: { select: { slug: true, name: true } },
-  instructor: { select: { name: true, hourlyRateAr: true } },
+  instructor: { select: { name: true, hourlyRateAr: true, avatarKey: true } },
   modules: {
     orderBy: byPosition,
     include: {
@@ -33,6 +36,7 @@ export function toCourseCard(course: CourseWithOutline): CourseCard {
     level: course.level,
     category: course.category,
     instructorName: course.instructor.name,
+    instructorAvatarUrl: avatarUrl(course.instructor.avatarKey),
     ratingAvg: course.ratingAvg,
     ratingCount: course.ratingCount,
     enrollmentCount: course.enrollmentCount,
@@ -48,6 +52,31 @@ export function toCourseCard(course: CourseWithOutline): CourseCard {
 export const coursePrice = (course: CourseWithOutline) =>
   priceSummary(course.modules, course.instructor.hourlyRateAr);
 
+export const courseBilling = (course: CourseWithOutline, record: BillingRecord) =>
+  billingOf(course.modules, course.instructor.hourlyRateAr, followedFrom(record));
+
+/**
+ * Sur la fiche, dans le lecteur et en salle de cours : le prix par heure n'est donné que si le
+ * créateur l'affiche aussi dans les listes. Masqué, il ne quitte pas le serveur.
+ */
+export function publicPrice(course: CourseWithOutline): PriceSummary {
+  const price = coursePrice(course);
+  return course.showPriceInLists ? price : { ...price, hourlyMinAr: null, hourlyMaxAr: null };
+}
+
+export function publicModules(course: CourseWithOutline): ModuleOutline[] {
+  const modules = toModuleOutlines(course);
+  if (course.showPriceInLists) return modules;
+  // Le prix d'un module, rapporté à sa durée, donnerait son tarif.
+  return modules.map((module) => ({
+    ...module,
+    ownRateAr: null,
+    hourlyRateAr: null,
+    priceAr: null,
+  }));
+}
+
+/** Tarifs complets, pour le studio. */
 export function toModuleOutlines(course: CourseWithOutline): ModuleOutline[] {
   return course.modules.map((module) => {
     const { id, title, description, lessons } = module;

@@ -74,7 +74,69 @@ model User {
   notifications  Notification[]     @relation("NotificationRecipient")
   causedAlerts   Notification[]     @relation("NotificationActor")
 
+  /// Clé de l'adresse publique de la photo de profil ; null sans photo.
+  avatarKey         String?          @unique @map("avatar_key")
+  avatar            UserAvatar?
+  /// Augmente au changement de mot de passe : les autres connexions sont alors fermées.
+  sessionVersion    Int              @default(0) @map("session_version")
+  notes             CourseNote[]
+  recordedPayments  LearnerPayment[] @relation("PaymentAuthor")
+  cancelledPayments LearnerPayment[] @relation("PaymentCanceller")
+  workPositions     WorkPosition[]
+
   @@map("users")
+}
+
+/// Photo de profil, déjà réduite par le navigateur.
+model UserAvatar {
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId Int    @id @map("user_id")
+  /// « image/jpeg », « image/png » ou « image/webp ».
+  type   String
+  data   Bytes
+
+  @@map("user_avatars")
+}
+
+/// Un règlement reçu d'un apprenant, enregistré par son formateur ou un administrateur.
+/// Il n'est jamais effacé : une erreur s'annule.
+model LearnerPayment {
+  id            Int           @id @default(autoincrement())
+  enrollment    Enrollment    @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  enrollmentId  Int           @map("enrollment_id")
+  /// Vide : le règlement porte sur toute la formation.
+  module        Module?       @relation(fields: [moduleId], references: [id], onDelete: SetNull)
+  moduleId      Int?          @map("module_id")
+  /// Conservé si le module est supprimé.
+  moduleTitle   String        @default("") @map("module_title")
+  amountAr      Int           @map("amount_ar")
+  method        PaymentMethod
+  reference     String        @default("")
+  paidOn        DateTime      @map("paid_on") @db.Date
+  recordedBy    User?         @relation("PaymentAuthor", fields: [recordedById], references: [id], onDelete: SetNull)
+  recordedById  Int?          @map("recorded_by_id")
+  cancelledAt   DateTime?     @map("cancelled_at")
+  cancelledBy   User?         @relation("PaymentCanceller", fields: [cancelledById], references: [id], onDelete: SetNull)
+  cancelledById Int?          @map("cancelled_by_id")
+  createdAt     DateTime      @default(now()) @map("created_at")
+
+  @@index([enrollmentId])
+  @@index([moduleId])
+  @@map("learner_payments")
+}
+
+/// Carnet personnel d'une personne sur une formation : elle seule le lit.
+model CourseNote {
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    Int      @map("user_id")
+  course    Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  courseId  Int      @map("course_id")
+  content   String   @default("")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@id([userId, courseId])
+  @@index([courseId])
+  @@map("course_notes")
 }
 
 model Category {
@@ -128,6 +190,7 @@ model Course {
   enrollments  Enrollment[]
   reviews      Review[]
   timeEntries  TimeEntry[]
+  notes        CourseNote[]
   createdAt    DateTime     @default(now()) @map("created_at")
   updatedAt    DateTime     @updatedAt @map("updated_at")
 
@@ -138,16 +201,17 @@ model Course {
 }
 
 model Module {
-  id           Int           @id @default(autoincrement())
-  course       Course        @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  courseId     Int           @map("course_id")
+  id           Int              @id @default(autoincrement())
+  course       Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  courseId     Int              @map("course_id")
   title        String
-  description  String        @default("")
+  description  String           @default("")
   position     Int
   /// Tarif d'une heure par participant. Null : le tarif horaire du formateur.
-  hourlyRateAr Int?          @map("hourly_rate_ar")
+  hourlyRateAr Int?             @map("hourly_rate_ar")
   lessons      Lesson[]
   times        ChapterTime[]
+  payments     LearnerPayment[]
 
   @@index([courseId, position])
   @@map("modules")
@@ -167,6 +231,8 @@ model Lesson {
   questions       Question[]
   progress        LessonProgress[]
   attempts        QuizAttempt[]
+  steps           StudyStep[]
+  workPositions   WorkPosition[]
 
   @@index([moduleId, position])
   @@map("lessons")
@@ -205,16 +271,38 @@ model Enrollment {
   courseId        Int              @map("course_id")
   completedAt     DateTime?        @map("completed_at")
   certificateCode String?          @unique @map("certificate_code")
+  /// Temps total d'étude figé au moment où la formation a été terminée.
+  finalSeconds    Int?             @map("final_seconds")
   progress        LessonProgress[]
   attempts        QuizAttempt[]
   studySessions   StudySession[]
   chapterTimes    ChapterTime[]
   notifications   Notification[]
+  payments        LearnerPayment[]
+  workPositions   WorkPosition[]
   createdAt       DateTime         @default(now()) @map("created_at")
 
   @@unique([userId, courseId])
   @@index([courseId])
   @@map("enrollments")
+}
+
+/// Dernier endroit travaillé par une personne sur une inscription : la salle de cours s'y rouvre.
+model WorkPosition {
+  enrollment   Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  enrollmentId Int        @map("enrollment_id")
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId       Int        @map("user_id")
+  lesson       Lesson     @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  lessonId     Int        @map("lesson_id")
+  /// Hauteur atteinte dans la page : 0 en haut, 1 en bas, quelle que soit la taille de l'écran.
+  ratio        Float      @default(0)
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+
+  @@id([enrollmentId, userId])
+  @@index([lessonId])
+  @@index([userId])
+  @@map("work_positions")
 }
 
 model LessonProgress {
@@ -310,20 +398,48 @@ model PaymentStatement {
 
 /// Séance d'étude d'un apprenant, chronométrée par le serveur.
 model StudySession {
-  id           Int        @id @default(autoincrement())
-  enrollment   Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
-  enrollmentId Int        @map("enrollment_id")
-  startedAt    DateTime   @map("started_at")
+  id           Int         @id @default(autoincrement())
+  enrollment   Enrollment  @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  enrollmentId Int         @map("enrollment_id")
+  startedAt    DateTime    @map("started_at")
   /// Dernier signal reçu du lecteur de leçons.
-  lastSeenAt   DateTime   @map("last_seen_at")
-  endedAt      DateTime?  @map("ended_at")
+  lastSeenAt   DateTime    @map("last_seen_at")
+  endedAt      DateTime?   @map("ended_at")
   /// Chapitre affiché au dernier signal.
-  moduleId     Int?       @map("module_id")
+  moduleId     Int?        @map("module_id")
   /// Arrêt demandé par le bouton de pause.
-  paused       Boolean    @default(false)
+  paused       Boolean     @default(false)
+  steps        StudyStep[]
 
   @@index([enrollmentId, startedAt])
   @@map("study_sessions")
+}
+
+enum StepExit {
+  LESSON
+  PAUSE
+  LEAVE
+  TIMEOUT
+}
+
+/// Une étape d'une séance : le temps passé sur une leçon avant d'en changer ou de sortir.
+model StudyStep {
+  id          Int          @id @default(autoincrement())
+  session     StudySession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  sessionId   Int          @map("session_id")
+  lesson      Lesson?      @relation(fields: [lessonId], references: [id], onDelete: SetNull)
+  lessonId    Int?         @map("lesson_id")
+  /// Conservé si la leçon est supprimée.
+  lessonTitle String       @map("lesson_title")
+  startedAt   DateTime     @map("started_at")
+  /// Repoussé à chaque signal tant que l'étape est ouverte.
+  endedAt     DateTime     @map("ended_at")
+  /// Null tant que l'étape est en cours.
+  exit        StepExit?
+
+  @@index([sessionId])
+  @@index([lessonId])
+  @@map("study_steps")
 }
 
 /// Temps passé par un inscrit sur un chapitre.
@@ -333,6 +449,8 @@ model ChapterTime {
   module       Module     @relation(fields: [moduleId], references: [id], onDelete: Cascade)
   moduleId     Int        @map("module_id")
   seconds      Int        @default(0)
+  /// Temps du chapitre figé à la fin de la formation : c'est lui qui est alors facturé.
+  finalSeconds Int?       @map("final_seconds")
 
   @@id([enrollmentId, moduleId])
   @@index([moduleId])

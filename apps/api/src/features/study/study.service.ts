@@ -1,10 +1,15 @@
-import type { LearnerList, StudyState, User } from '@formeo/shared';
+import type { LearnerList, StudyState, StudyTiming, User } from '@formeo/shared';
 import { db, type Tx } from '../../db.js';
+import { avatarUrl } from '../../lib/avatar.js';
 import { forbidden, notFound } from '../../lib/errors.js';
 import { broadcast } from '../calls/rooms.js';
 import { assertOpen } from '../catalog/visibility.js';
 import { notify } from '../notifications/notifications.service.js';
+import { billingOf } from '../payments/balance.js';
+import { billingInclude, followedFrom } from '../payments/followed.js';
+import { followedBy } from './followed.js';
 import { isRunning, runningSession, sessionEnd, totalSeconds } from './session.js';
+import { closeSteps, followStep, openStep, timingOf } from './steps.js';
 
 /** Après une interruption plus courte, le formateur n'est pas prévenu à nouveau. */
 export const NOTIFY_AFTER_MINUTES = 15;
@@ -61,6 +66,22 @@ export async function studyState(userId: number, slug: string): Promise<StudySta
   return stateOf(db, enrollment.id);
 }
 
+/** Le détail du temps passé par l'apprenant sur sa formation. */
+export async function ownTiming(userId: number, slug: string): Promise<StudyTiming> {
+  const enrollment = await findEnrollment(userId, slug);
+  return timingOf(db, enrollment.id);
+}
+
+/** Le même détail, pour le formateur du cours ou un administrateur. */
+export async function learnerTiming(user: User, enrollmentId: number): Promise<StudyTiming> {
+  const enrollment = await db.enrollment.findFirst({
+    where: { id: enrollmentId, ...followedBy(user) },
+    select: { id: true },
+  });
+  if (!enrollment) throw notFound('Apprenant introuvable.');
+  return timingOf(db, enrollment.id);
+}
+
 /** Verrou de ligne : deux onglets ouverts partagent la même séance. */
 const lock = (tx: Tx, enrollmentId: number) =>
   tx.$queryRaw`SELECT id FROM enrollments WHERE id = ${enrollmentId} FOR UPDATE`;
@@ -92,11 +113,15 @@ const share = (
   return state;
 };
 
-/** Démarre la séance, ou signale qu'elle continue sur la leçon affichée. */
+/**
+ * Démarre la séance, ou signale qu'elle continue sur la leçon affichée. Une séance mise en pause
+ * (sur n'importe quelle page) ne repart que sur une reprise voulue.
+ */
 export async function keepStudying(
   userId: number,
   slug: string,
   lessonId?: number,
+  resume = false,
 ): Promise<StudyState> {
   const enrollment = await findEnrollment(userId, slug);
   const state = await db.$transaction(async (tx) => {
@@ -106,10 +131,11 @@ export async function keepStudying(
       where: { enrollmentId: enrollment.id },
       orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
     });
+    if (!resume && latest?.paused && latest.endedAt) return stateOf(tx, enrollment.id);
     const lesson = lessonId
       ? await tx.lesson.findFirst({
           where: { id: lessonId, module: { courseId: enrollment.courseId } },
-          select: { moduleId: true },
+          select: { id: true, title: true, moduleId: true },
         })
       : null;
 
@@ -119,14 +145,14 @@ export async function keepStudying(
         where: { id: latest.id },
         data: { lastSeenAt: now, moduleId: lesson?.moduleId },
       });
+      await followStep(tx, latest, lesson, now);
     } else {
       if (latest && !latest.endedAt) {
-        await tx.studySession.update({
-          where: { id: latest.id },
-          data: { endedAt: sessionEnd(latest, now) },
-        });
+        const end = sessionEnd(latest, now);
+        await tx.studySession.update({ where: { id: latest.id }, data: { endedAt: end } });
+        await closeSteps(tx, latest.id, end, 'TIMEOUT');
       }
-      await tx.studySession.create({
+      const session = await tx.studySession.create({
         data: {
           enrollmentId: enrollment.id,
           startedAt: now,
@@ -134,6 +160,7 @@ export async function keepStudying(
           moduleId: lesson?.moduleId ?? latest?.moduleId,
         },
       });
+      if (lesson) await openStep(tx, session.id, lesson, now, now);
       const quietSince = now.getTime() - NOTIFY_AFTER_MINUTES * 60_000;
       if (!latest || sessionEnd(latest, now).getTime() < quietSince) {
         await notify(tx, {
@@ -149,70 +176,120 @@ export async function keepStudying(
   return share(enrollment, userId, state);
 }
 
+/** Termine les séances ouvertes d'une inscription et, à la pause, retient celle-ci. */
+async function endSessions(tx: Tx, enrollmentId: number, paused: boolean) {
+  await lock(tx, enrollmentId);
+  const now = new Date();
+  const open = await tx.studySession.findMany({ where: { enrollmentId, endedAt: null } });
+  for (const session of open) {
+    const end = sessionEnd(session, now);
+    await countChapter(tx, session, end);
+    const exit = !isRunning(session, now) ? 'TIMEOUT' : paused ? 'PAUSE' : 'LEAVE';
+    await closeSteps(tx, session.id, end, exit);
+    await tx.studySession.update({
+      where: { id: session.id },
+      data: { endedAt: end, lastSeenAt: now, paused },
+    });
+  }
+  if (!paused) return;
+  // Déjà arrêtée (page quittée juste avant) : elle devient tout de même « en pause ».
+  const latest = await tx.studySession.findFirst({
+    where: { enrollmentId },
+    orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
+  });
+  if (latest && !latest.paused) {
+    await tx.studySession.update({ where: { id: latest.id }, data: { paused: true } });
+  }
+}
+
+/**
+ * Quitter une page arrête la séance de cette formation. La pause, elle, arrête toutes les
+ * séances en cours de la personne, quelle que soit la page.
+ */
 export async function stopStudying(
   userId: number,
   slug: string,
   paused = false,
 ): Promise<StudyState> {
   const enrollment = await findEnrollment(userId, slug);
+  const others = paused
+    ? await db.enrollment.findMany({
+        where: {
+          userId,
+          id: { not: enrollment.id },
+          studySessions: { some: { endedAt: null } },
+        },
+        select: { id: true, courseId: true, course: { select: { instructorId: true } } },
+      })
+    : [];
   const state = await db.$transaction(async (tx) => {
-    await lock(tx, enrollment.id);
-    const now = new Date();
-    const open = await tx.studySession.findMany({
-      where: { enrollmentId: enrollment.id, endedAt: null },
-    });
-    for (const session of open) {
-      const end = sessionEnd(session, now);
-      await countChapter(tx, session, end);
-      await tx.studySession.update({
-        where: { id: session.id },
-        data: { endedAt: end, lastSeenAt: now, paused },
-      });
-    }
+    await endSessions(tx, enrollment.id, paused);
     return stateOf(tx, enrollment.id);
   });
+  for (const other of others) {
+    const elsewhere = await db.$transaction(async (tx) => {
+      await endSessions(tx, other.id, true);
+      return stateOf(tx, other.id);
+    });
+    const { id, courseId, course } = other;
+    share({ id, courseId, instructorId: course.instructorId }, userId, elsewhere);
+  }
   return share(enrollment, userId, state);
 }
 
 /** Apprenants des formations du formateur (toutes pour un administrateur). */
 export async function listLearners(user: User): Promise<LearnerList> {
   const enrollments = await db.enrollment.findMany({
-    where: {
-      userId: { not: user.id },
-      course: {
-        deletedAt: null,
-        instructorId: user.role === 'ADMIN' ? undefined : user.id,
-      },
-    },
+    where: followedBy(user),
     orderBy: { id: 'desc' },
     take: 300,
     include: {
-      user: { select: { name: true } },
+      user: { select: { name: true, avatarKey: true } },
+      payments: billingInclude.payments,
+      chapterTimes: billingInclude.chapterTimes,
       course: {
         select: {
           title: true,
           slug: true,
           instructorId: true,
-          modules: { select: { _count: { select: { lessons: true } } } },
+          instructor: { select: { hourlyRateAr: true } },
+          modules: {
+            orderBy: [{ position: 'asc' }, { id: 'asc' }],
+            select: {
+              id: true,
+              title: true,
+              hourlyRateAr: true,
+              lessons: { select: { id: true, durationMinutes: true } },
+            },
+          },
         },
       },
       studySessions: true,
-      _count: { select: { progress: true } },
+      progress: { select: { lessonId: true } },
     },
   });
   const now = new Date();
   const items = enrollments.map((enrollment) => {
-    const lessons = enrollment.course.modules.reduce((t, m) => t + m._count.lessons, 0);
+    const lessons = enrollment.course.modules.reduce((t, m) => t + m.lessons.length, 0);
+    const done = enrollment.progress.map((progress) => progress.lessonId);
     const seen = enrollment.studySessions.map((s) => s.lastSeenAt.getTime());
     return {
       enrollmentId: enrollment.id,
+      userId: enrollment.userId,
       learnerName: enrollment.user.name,
+      avatarUrl: avatarUrl(enrollment.user.avatarKey),
       courseTitle: enrollment.course.title,
       courseSlug: enrollment.course.slug,
-      percent: lessons ? Math.floor((enrollment._count.progress / lessons) * 100) : 0,
+      percent: lessons ? Math.floor((done.length / lessons) * 100) : 0,
+      billing: billingOf(
+        enrollment.course.modules,
+        enrollment.course.instructor.hourlyRateAr,
+        followedFrom(enrollment, now),
+      ),
       sessionStartedAt:
         runningSession(enrollment.studySessions, now)?.startedAt.toISOString() ?? null,
       totalSeconds: totalSeconds(enrollment.studySessions, now),
+      finalSeconds: enrollment.finalSeconds,
       lastSeenAt: seen.length ? new Date(Math.max(...seen)).toISOString() : null,
       canCall: enrollment.course.instructorId === user.id,
     };

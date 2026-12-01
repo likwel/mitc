@@ -74,7 +74,7 @@ export function parseCourse(source: string): ChapterCourse[] {
   return chapters;
 }
 
-const levelFiles: Record<Level, string> = {
+export const levelFiles: Record<Level, string> = {
   BEGINNER: 'debutant',
   INTERMEDIATE: 'intermediaire',
   ADVANCED: 'avance',

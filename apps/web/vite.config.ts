@@ -15,7 +15,11 @@ export default defineConfig(({ mode }) => {
       port: 5180,
       strictPort: true,
       // 127.0.0.1 et non « localhost », qui peut se résoudre en ::1.
-      proxy: { '/api': `http://127.0.0.1:${apiPort}` },
+      // « ws » : la salle de cours en direct passe par un WebSocket.
+      proxy: {
+        '/api': { target: `http://127.0.0.1:${apiPort}`, changeOrigin: true, ws: true },
+      },
+      allowedHosts: ['indiana-wayne-predictions-george.trycloudflare.com'],
     },
     test: { environment: 'jsdom', setupFiles: ['./src/test/setup.ts'], css: false },
   };

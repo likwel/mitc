@@ -1,5 +1,5 @@
 import { CircleAlert, CircleCheck, Star, TriangleAlert } from 'lucide-react';
-import { useId, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { formatRating } from '../lib/format';
 import { LogoMark } from './Logo';
 import { ScrollRow } from './ScrollRow';
@@ -103,13 +103,33 @@ export function Field({
   );
 }
 
-export function Avatar({ name, className = 'size-10' }: { name: string; className?: string }) {
+export function Avatar({
+  name,
+  src,
+  className = 'size-10',
+}: {
+  name: string;
+  /** Photo de profil ; les initiales la remplacent si elle manque ou ne se charge pas. */
+  src?: string | null;
+  className?: string;
+}) {
+  const [broken, setBroken] = useState<string>();
   const initials = name
     .split(/\s+/)
     .slice(0, 2)
     .map((part) => part.charAt(0))
     .join('')
     .toUpperCase();
+  if (src && src !== broken) {
+    return (
+      <img
+        src={src}
+        alt=""
+        className={`inline-block shrink-0 rounded-full bg-brand-100 object-cover ${className}`}
+        onError={() => setBroken(src)}
+      />
+    );
+  }
   return (
     <span
       aria-hidden

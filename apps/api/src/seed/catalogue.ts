@@ -22,6 +22,7 @@ import { datascienceExamples } from './exemples/data-science.js';
 import type { DomainExamples, Example } from './exemples/format.js';
 import { genaiExamples } from './exemples/ia-generative.js';
 import { webExamples } from './exemples/web.js';
+import { detailedModule } from './modules.js';
 import { parseNotions, questionsFrom } from './questions.js';
 import {
   domains,
@@ -224,29 +225,45 @@ function quizLesson(
   };
 }
 
+/** Leçons d'étude d'un chapitre : explications, ateliers s'ils sont rédigés, puis exemple. */
+function studyLessons(formation: Formation, index: number, study: number): LessonInput[] {
+  const [title] = formation.themes[index]!;
+  const detail = detailedModule(formation.domain, formation.level, index);
+  // Environ 70 % de pratique.
+  const theory = detail?.theoryMinutes ?? Math.round((study * 0.3) / 5) * 5;
+  const reading = (name: string, durationMinutes: number, content: string): LessonInput => ({
+    title: name,
+    type: 'READING',
+    durationMinutes,
+    content,
+  });
+  const example = exampleContent(formation, index);
+  const lessons = [
+    reading(`Comprendre : ${title}`, theory, fullTheory(formation, index)),
+    ...(detail?.workshops.map((w) => reading(w.title, w.minutes, w.content)) ?? []),
+    reading(
+      `Exemple : ${title}`,
+      detail?.example.minutes ?? study - theory,
+      detail ? `${example}\n\n${detail.example.content}` : example,
+    ),
+  ];
+  const planned = lessons.reduce((total, lesson) => total + lesson.durationMinutes, 0);
+  if (planned !== study) {
+    throw new Error(`« ${title} » dure ${planned} min au lieu de ${study}.`);
+  }
+  return lessons;
+}
+
 /**
- * Un module par thème : explications, exemple puis test. Leurs durées (et celle du test
+ * Un module par thème : des leçons d'étude puis un test. Leurs durées (et celle du test
  * final dans le dernier module) totalisent exactement les heures du programme.
  */
 export function modulesOf(formation: Formation) {
   return formation.themes.map(([title, hours, topics], index) => {
     const last = index === formation.themes.length - 1;
     const study = hours * 60 - TEST_MINUTES - (last ? FINAL_MINUTES : 0);
-    // Environ 70 % de pratique.
-    const theory = Math.round((study * 0.3) / 5) * 5;
     const lessons: LessonInput[] = [
-      {
-        title: `Comprendre : ${title}`,
-        type: 'READING',
-        durationMinutes: theory,
-        content: fullTheory(formation, index),
-      },
-      {
-        title: `Exemple : ${title}`,
-        type: 'READING',
-        durationMinutes: study - theory,
-        content: exampleContent(formation, index),
-      },
+      ...studyLessons(formation, index, study),
       quizLesson(
         `Test : ${title}`,
         TEST_MINUTES,
@@ -411,6 +428,59 @@ async function upgradeChapters(db: PrismaClient, formation: Formation, courseId:
   return { examplesDone, testsDone };
 }
 
+/**
+ * Ajoute les ateliers d'un module développé depuis, si ses leçons sont restées telles qu'elles
+ * avaient été générées. Les leçons existantes sont conservées, avec la progression acquise.
+ */
+async function developModules(db: PrismaClient, formation: Formation, courseId: number) {
+  let developed = 0;
+  for (const [index, [title]] of formation.themes.entries()) {
+    if (!detailedModule(formation.domain, formation.level, index)) continue;
+    const planned = modulesOf(formation)[index]!.lessons;
+    const module = await db.module.findFirst({
+      where: { courseId, title },
+      include: { lessons: { orderBy: [{ position: 'asc' }, { id: 'asc' }] } },
+    });
+    const theory = module?.lessons.find((l) => l.title === `Comprendre : ${title}`);
+    const example = module?.lessons.find((l) => l.title === `Exemple : ${title}`);
+    const generated =
+      theory?.content === fullTheory(formation, index) &&
+      example?.content === exampleContent(formation, index);
+    if (!module || !generated) continue;
+
+    const study = planned.filter((lesson) => lesson.type === 'READING');
+    const workshops = study.slice(1, -1);
+    const kept = [
+      [theory, study[0]!],
+      [example, study.at(-1)!],
+    ] as const;
+    await db.$transaction(async (tx) => {
+      for (const [lesson, input] of kept) {
+        await tx.lesson.update({
+          where: { id: lesson.id },
+          data: { content: input.content, durationMinutes: input.durationMinutes },
+        });
+      }
+      const added: { id: number }[] = [];
+      for (const input of workshops) {
+        added.push(
+          await tx.lesson.create({ data: { ...lessonData(input, 0), moduleId: module.id } }),
+        );
+      }
+      // Les ateliers se placent entre « Comprendre » et « Exemple » ; le reste suit.
+      const order = module.lessons.flatMap((lesson) =>
+        lesson.id === theory.id ? [lesson, ...added] : [lesson],
+      );
+      for (const [position, { id }] of order.entries()) {
+        await tx.lesson.update({ where: { id }, data: { position: position + 1 } });
+      }
+      await tx.course.update({ where: { id: courseId }, data: { updatedAt: new Date() } });
+    });
+    developed += 1;
+  }
+  return developed;
+}
+
 export async function importCatalogue(db: PrismaClient, instructorId: number) {
   const categoryIds = new Map<string, number>();
   for (const name of Object.values(domains)) {
@@ -427,6 +497,7 @@ export async function importCatalogue(db: PrismaClient, instructorId: number) {
   let completed = 0;
   let upgradedExamples = 0;
   let upgradedTests = 0;
+  let developed = 0;
   for (const [order, formation] of formations.entries()) {
     const slug = slugify(formation.title);
     const existing = await db.course.findUnique({ where: { slug }, select: { id: true } });
@@ -436,6 +507,7 @@ export async function importCatalogue(db: PrismaClient, instructorId: number) {
       const upgraded = await upgradeChapters(db, formation, existing.id);
       upgradedExamples += upgraded.examplesDone;
       upgradedTests += upgraded.testsDone;
+      developed += await developModules(db, formation, existing.id);
       continue;
     }
     const category = domains[formation.domain];
@@ -479,5 +551,6 @@ export async function importCatalogue(db: PrismaClient, instructorId: number) {
     lessons: completed,
     examples: upgradedExamples,
     tests: upgradedTests,
+    developed,
   };
 }

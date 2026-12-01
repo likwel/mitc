@@ -19,7 +19,7 @@ import { ScrollRow } from '../components/ScrollRow';
 import { ErrorState, SegmentedTabs } from '../components/ui';
 import { api } from '../lib/api';
 import { categoryTheme } from '../lib/categories';
-import { plural } from '../lib/format';
+import { homePath, plural } from '../lib/format';
 import { useDomains, useMe, useTitle } from '../lib/hooks';
 
 const topics = ['JavaScript', 'SQL', 'Power BI', 'Python', 'Prompt'];
@@ -117,10 +117,14 @@ function Hero() {
           </p>
           <div className="mt-8 flex flex-wrap gap-3 [animation-delay:240ms]">
             <Link
-              to={me.data ? '/mes-formations' : '/inscription'}
+              to={me.data ? homePath(me.data.role) : '/inscription'}
               className="btn btn-light btn-lg"
             >
-              {me.data ? 'Reprendre mes formations' : 'Commencer maintenant'}
+              {!me.data
+                ? 'Commencer maintenant'
+                : me.data.role === 'STUDENT'
+                  ? 'Reprendre mes formations'
+                  : 'Ouvrir le studio'}
               <ArrowRight className="size-5" aria-hidden />
             </Link>
             <Link to="/formations" className="btn btn-glass btn-lg">

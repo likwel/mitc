@@ -29,8 +29,8 @@ export function authRouter() {
   });
 
   router.post('/login', limiter(10, true), async (req, res) => {
-    const user = await authenticate(parse(loginSchema, req.body));
-    openSession(res, user.id);
+    const { user, sessionVersion } = await authenticate(parse(loginSchema, req.body));
+    openSession(res, user.id, sessionVersion);
     res.json({ user });
   });
 

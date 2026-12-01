@@ -26,6 +26,7 @@
     "db:seed": "npm run db:seed -w @formeo/api",
     "db:catalogue": "npm run db:catalogue -w @formeo/api --",
     "db:studio": "npm run db:studio -w @formeo/api",
+    "mail:test": "npm run mail:test -w @formeo/api --",
     "format": "prettier --write ."
   },
   "devDependencies": {

@@ -10,6 +10,11 @@ import {
   MIN_HOURLY_RATE,
   PAYMENT_METHODS,
   ROLES,
+  MAX_AVATAR_BYTES,
+  MAX_CHAT_LENGTH,
+  MAX_NOTE_LENGTH,
+  MAX_PAYMENT_AR,
+  MIN_PAYMENT_AR,
 } from './constants.js';
 
 const text = (min: number, max: number) =>
@@ -23,14 +28,51 @@ const optionalText = (max: number) => z.string().trim().max(max, `${max} caract�
 
 const email = z.string().trim().toLowerCase().pipe(z.email('Adresse e-mail invalide.').max(200));
 
-export const registerSchema = z.object({
+const newPassword = z
+  .string()
+  .min(8, '8 caractères minimum.')
+  // bcrypt ignore tout ce qui dépasse 72 octets.
+  .refine((value) => new TextEncoder().encode(value).length <= 72, '72 caractères maximum.');
+
+export const registerSchema = z.object({ name: text(2, 80), email, password: newPassword });
+
+const currentPassword = z.string().max(200);
+
+/** Page « Paramètres ». Changer d'adresse demande le mot de passe. */
+export const profileSchema = z.object({
   name: text(2, 80),
+  headline: optionalText(160),
   email,
-  password: z
+  currentPassword: currentPassword.optional(),
+});
+export const passwordChangeSchema = z.object({
+  currentPassword: currentPassword.min(1, 'Saisissez votre mot de passe actuel.'),
+  newPassword,
+});
+
+/** Photo en « data: » : le navigateur l'a déjà recadrée et réduite. */
+export const avatarSchema = z.object({
+  image: z
     .string()
-    .min(8, '8 caractères minimum.')
-    // bcrypt ignore tout ce qui dépasse 72 octets.
-    .refine((value) => new TextEncoder().encode(value).length <= 72, '72 caractères maximum.'),
+    .max(Math.ceil(MAX_AVATAR_BYTES / 3) * 4 + 40, 'Photo trop lourde.')
+    .regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/, 'Format de photo non reconnu.'),
+});
+
+/** Règlement reçu d'un apprenant ; sans module, il porte sur toute la formation. */
+export const learnerPaymentSchema = z.object({
+  moduleId: z.number().int().positive().nullable().default(null),
+  amountAr: z
+    .number()
+    .int('Montant en ariary, sans décimale.')
+    .min(MIN_PAYMENT_AR, `${MIN_PAYMENT_AR} Ar minimum.`)
+    .max(MAX_PAYMENT_AR, 'Montant trop élevé.'),
+  method: z.enum(PAYMENT_METHODS, 'Choisissez un moyen de paiement.'),
+  reference: optionalText(100).default(''),
+  paidOn: z.iso.date('Date invalide.'),
+});
+
+export const noteSchema = z.object({
+  content: z.string().max(MAX_NOTE_LENGTH, 'Vos notes sont trop longues.'),
 });
 
 export const loginSchema = z.object({
@@ -105,6 +147,12 @@ export const enrollmentQuerySchema = z.object({
 
 export const folderSchema = z.object({ name: text(1, 60) });
 export const invitationSchema = z.object({ email });
+
+/** Notifications vues : jusqu'à celle-ci, ou toutes celles d'une inscription. */
+export const notificationReadSchema = z.union([
+  z.strictObject({ upToId: z.number().int().positive() }),
+  z.strictObject({ enrollmentId: z.number().int().positive() }),
+]);
 
 export const choiceSchema = z.object({
   label: text(1, 300),
@@ -187,6 +235,9 @@ export const paymentSchema = z.object({
 
 export const rejectSchema = z.object({ reason: text(3, 500) });
 
+export type ProfileInput = z.input<typeof profileSchema>;
+export type PasswordChangeInput = z.input<typeof passwordChangeSchema>;
+export type LearnerPaymentInput = z.input<typeof learnerPaymentSchema>;
 export type RegisterInput = z.input<typeof registerSchema>;
 export type LoginInput = z.input<typeof loginSchema>;
 export type CourseQuery = z.output<typeof courseQuerySchema>;
@@ -203,15 +254,22 @@ export type ManualEntryInput = z.input<typeof manualEntrySchema>;
 export type StatementCreateInput = z.input<typeof statementCreateSchema>;
 export type PaymentInput = z.input<typeof paymentSchema>;
 
+/** Désigne une connexion vidéo ou un écran : le destinataire reconnaît ainsi qu'elle a changé. */
+const callKey = z.string().regex(/^[\w-]{6,64}$/);
+/** Ouverture du canal en direct ; « session » reste la même d'une reconnexion à l'autre. */
+export const ticketSchema = z.object({ session: callKey.optional() });
+
 /** Message de négociation d'un appel vidéo, relayé tel quel à un participant. */
 const negotiationSchema = z.union([
   z.strictObject({
+    connection: callKey.optional(),
     description: z.object({
       type: z.enum(['offer', 'answer', 'pranswer', 'rollback']),
       sdp: z.string().max(100_000).optional(),
     }),
   }),
   z.strictObject({
+    connection: callKey.optional(),
     candidate: z
       .object({
         candidate: z.string().max(2000),
@@ -229,7 +287,11 @@ export const signalSchema = z.object({ to: id, message: negotiationSchema });
 const coordinate = z.number().min(0).max(1_000_000);
 
 /** Signal du lecteur : la leçon affichée situe le chapitre chronométré. */
-export const studyPingSchema = z.object({ lessonId: z.number().int().positive().optional() });
+export const studyPingSchema = z.object({
+  lessonId: z.number().int().positive().optional(),
+  /** Reprise voulue : sans elle, une séance mise en pause le reste. */
+  resume: z.boolean().optional(),
+});
 export const studyStopSchema = z.object({ paused: z.boolean().default(false) });
 
 /** Page partagée : la leçon affichée, la position et les onglets ouverts. */
@@ -265,3 +327,26 @@ export const quizChangeSchema = z.union([
 export type QuizChange = z.output<typeof quizChangeSchema>;
 
 export const callDecisionSchema = z.object({ decision: z.enum(CALL_DECISIONS) });
+
+/** Main levée, avec la leçon que l'apprenant propose le cas échéant. */
+export const permissionSchema = z.object({ lessonId: id.optional() });
+
+/** Morceau d'un trait de l'ardoise : les points s'ajoutent à ceux déjà reçus. */
+
+/** Ce que les autres doivent savoir de mon image et de mon son. */
+export const mediaSchema = z.object({ video: z.boolean(), audio: z.boolean() });
+
+export const chatSchema = z.object({
+  text: z.string().trim().min(1, 'Écrivez un message.').max(MAX_CHAT_LENGTH, 'Message trop long.'),
+});
+
+/** Où l'on en est dans la salle de cours : la leçon, et la hauteur atteinte (0 en haut, 1 en bas). */
+export const positionSchema = z.object({
+  lessonId: id,
+  /** Absente (lecteur de leçons) : la hauteur retenue sur cette leçon est gardée. */
+  ratio: z.number().min(0).max(1).optional(),
+});
+export type PositionInput = z.output<typeof positionSchema>;
+
+/** « En train d'écrire » dans la discussion. */
+export const typingSchema = z.object({ typing: z.boolean() });

@@ -3,10 +3,11 @@ import { Footer } from './Footer';
 import { Header } from './Header';
 import { LogoMark } from './Logo';
 import { NotificationWatcher } from './NotificationWatcher';
+import { ProfileProvider } from './Profile';
 
 export function RootLayout() {
   return (
-    <>
+    <ProfileProvider>
       <Outlet />
       <NotificationWatcher />
       {/* Toutes les pages chargées directement ont la même clé « default » : on les
@@ -14,7 +15,7 @@ export function RootLayout() {
       <ScrollRestoration
         getKey={({ key, pathname, search }) => (key === 'default' ? pathname + search : key)}
       />
-    </>
+    </ProfileProvider>
   );
 }
 

@@ -13,7 +13,7 @@ import {
 import { config } from '../../config.js';
 import { db } from '../../db.js';
 import { conflict, forbidden, HttpError, notFound } from '../../lib/errors.js';
-import { sendMail } from '../../lib/mailer.js';
+import { buttonMail, sendMail } from '../../lib/mailer.js';
 import { getFolder, invitationStatus, ownFolder } from './folders.service.js';
 
 const fingerprint = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -55,18 +55,22 @@ export async function invite(
   });
 
   const link = `/invitations/${token}`;
-  const emailSent = await sendMail({
+  const url = `${config.appUrl}${link}`;
+  const intro = [
+    'Bonjour,',
+    `${user.name} (${user.email}) vous invite à consulter le dossier de formations « ${folder.name} » et à suivre ses formations.`,
+    `Pas encore inscrit ? Créez votre compte avec l’adresse ${email} pour ouvrir le dossier. Sinon, connectez-vous avec elle.`,
+  ];
+  const outro = `Le lien est valable ${INVITATION_DAYS} jours. Si vous n’attendiez pas ce message, ignorez-le.`;
+  const emailStatus = await sendMail({
     to: email,
     subject: `${user.name} partage avec vous le dossier « ${folder.name} » sur Formeo`,
-    text: [
-      'Bonjour,',
-      `${user.name} (${user.email}) vous invite à consulter le dossier de formations « ${folder.name} ».`,
-      `Ouvrir l’invitation : ${config.appUrl}${link}`,
-      `Connectez-vous ou créez un compte avec l’adresse ${email}. Le lien est valable ${INVITATION_DAYS} jours.`,
-      'Si vous n’attendiez pas ce message, ignorez-le.',
-    ].join('\n\n'),
+    text: [...intro, `Ouvrir l’invitation : ${url}`, outro].join('\n\n'),
+    html: buttonMail([...intro, outro], { label: 'Ouvrir l’invitation', url }),
   });
-  return { folder: await getFolder(user.id, folderId), link, emailSent };
+  const { hostname } = new URL(config.appUrl);
+  const localLink = ['localhost', '127.0.0.1', '[::1]'].includes(hostname);
+  return { folder: await getFolder(user.id, folderId), link, emailStatus, localLink };
 }
 
 export async function revokeInvitation(userId: number, folderId: number, id: number) {

@@ -1,7 +1,7 @@
 import { courseQuerySchema, reviewSchema } from '@formeo/shared';
 import { Router } from 'express';
 import { parse } from '../../lib/validate.js';
-import { currentUser, requireUser } from '../../middleware/auth.js';
+import { currentUser, requireLearner } from '../../middleware/auth.js';
 import { enroll, getCourse, listCategories, listCourses, saveReview } from './catalog.service.js';
 
 export function catalogRouter() {
@@ -20,13 +20,13 @@ export function catalogRouter() {
   });
 
   router.post('/courses/:slug/enroll', async (req, res) => {
-    const user = requireUser(res);
+    const user = requireLearner(res);
     const { created } = await enroll(String(req.params.slug), user.id);
     res.status(created ? 201 : 200).json(await getCourse(String(req.params.slug), user));
   });
 
   router.put('/courses/:slug/review', async (req, res) => {
-    const user = requireUser(res);
+    const user = requireLearner(res);
     await saveReview(String(req.params.slug), user.id, parse(reviewSchema, req.body));
     res.json(await getCourse(String(req.params.slug), user));
   });

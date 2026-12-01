@@ -20,18 +20,18 @@ async function main() {
 
   const passwordHash = await hashPassword(PASSWORD);
   await db.user.create({
-    data: { email: 'admin@formeo.local', name: 'Admin Formeo', role: 'ADMIN', passwordHash },
+    data: { email: 'admin@formeo.local', name: 'Hery Rakotoarisoa', role: 'ADMIN', passwordHash },
   });
   const teacher = await db.user.create({
     data: {
       email: 'formateur@formeo.local',
-      name: 'Équipe pédagogique Formeo',
+      name: 'Njara Ramanantsoa',
       role: 'INSTRUCTOR',
       passwordHash,
     },
   });
   await db.user.create({
-    data: { email: 'apprenant@formeo.local', name: 'Apprenant Démo', passwordHash },
+    data: { email: 'apprenant@formeo.local', name: 'Tahina Randrianasolo', passwordHash },
   });
   const { created } = await importCatalogue(db, teacher.id);
 

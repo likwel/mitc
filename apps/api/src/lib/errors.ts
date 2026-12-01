@@ -1,3 +1,5 @@
+import { LEARNERS_ONLY_MESSAGE } from '@formeo/shared';
+
 export class HttpError extends Error {
   constructor(
     readonly status: number,
@@ -14,6 +16,8 @@ export const unauthorized = (message = 'Connectez-vous pour continuer.') =>
 
 export const forbidden = (message = 'Vous n’avez pas accès à cette page.') =>
   new HttpError(403, 'forbidden', message);
+
+export const learnersOnly = () => new HttpError(403, 'learners_only', LEARNERS_ONLY_MESSAGE);
 
 export const notFound = (message = 'Ressource introuvable.') =>
   new HttpError(404, 'not_found', message);

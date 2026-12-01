@@ -162,19 +162,19 @@ function PriceVisibility({ course }: { course: StudioCourseSummary }) {
       type="button"
       aria-pressed={shown}
       disabled={action.isPending}
-      title="Prix dans les listes de formations"
+      title="Prix par heure dans les listes et sur la fiche"
       className="btn btn-ghost btn-sm -ml-3"
       onClick={() =>
         action.mutate({
           path: `/courses/${course.id}`,
           method: 'PATCH',
           body: { showPriceInLists: !shown },
-          success: shown ? 'Prix masqué dans les listes.' : 'Prix affiché dans les listes.',
+          success: shown ? 'Prix par heure masqué.' : 'Prix par heure affiché.',
         })
       }
     >
       <Icon className="size-4" aria-hidden />
-      {shown ? 'Prix affiché dans les listes' : 'Prix masqué dans les listes'}
+      {shown ? 'Prix par heure affiché' : 'Prix par heure masqué'}
     </button>
   );
 }
@@ -187,20 +187,20 @@ function PriceDisplayAll({ courses }: { courses: StudioCourseSummary[] }) {
   const apply = useMutation({
     mutationFn: (show: boolean) => api('/studio/price-display', { method: 'POST', body: { show } }),
     onSuccess: async (_result, show) => {
-      notify(show ? 'Prix affichés dans les listes.' : 'Prix masqués dans les listes.');
+      notify(show ? 'Prix par heure affichés.' : 'Prix par heure masqués.');
       await invalidateContent(client);
     },
   });
   return (
     <section
-      aria-label="Prix dans les listes"
+      aria-label="Prix par heure"
       className="card mb-5 flex flex-wrap items-center justify-between gap-3 p-4"
     >
       <p>
-        <span className="block font-bold">Prix dans les listes de formations</span>
+        <span className="block font-bold">Prix par heure dans les listes et les fiches</span>
         <span className="text-sm text-muted">
           Affiché pour {shown} formation{shown > 1 ? 's' : ''} sur {courses.length}. Masqué par
-          défaut ; la fiche l’indique toujours.
+          défaut ; la fiche le donne alors seulement sous le total estimatif.
         </span>
       </p>
       <div className="flex flex-wrap gap-2">

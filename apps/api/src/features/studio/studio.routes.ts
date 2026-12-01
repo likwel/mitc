@@ -9,7 +9,12 @@ import {
 import { Router } from 'express';
 import { parse, parseId } from '../../lib/validate.js';
 import { requireRole, requireUser } from '../../middleware/auth.js';
+import { broadcast } from '../calls/rooms.js';
 import * as studio from './studio.service.js';
+
+/** Une salle de cours ouverte affiche aussitôt la leçon corrigée. */
+const refreshRoom = (courseId: number, lessonId: number) =>
+  broadcast(courseId, 'content', { lessonId });
 
 export function studioRouter() {
   const router = Router();
@@ -72,7 +77,9 @@ export function studioRouter() {
   router.post('/modules/:id/lessons', async (req, res) => {
     const id = parseId(req.params.id);
     const input = parse(lessonSchema, req.body);
-    res.status(201).json(await studio.createLesson(requireUser(res), id, input));
+    const lesson = await studio.createLesson(requireUser(res), id, input);
+    refreshRoom(lesson.courseId, lesson.id);
+    res.status(201).json(lesson);
   });
   router.get('/lessons/:id', async (req, res) => {
     res.json(await studio.getLesson(requireUser(res), parseId(req.params.id)));
@@ -80,7 +87,9 @@ export function studioRouter() {
   router.put('/lessons/:id', async (req, res) => {
     const id = parseId(req.params.id);
     const input = parse(lessonSchema, req.body);
-    res.json(await studio.updateLesson(requireUser(res), id, input));
+    const lesson = await studio.updateLesson(requireUser(res), id, input);
+    refreshRoom(lesson.courseId, lesson.id);
+    res.json(lesson);
   });
   router.delete('/lessons/:id', async (req, res) => {
     res.json(await studio.deleteLesson(requireUser(res), parseId(req.params.id)));

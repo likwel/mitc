@@ -32,7 +32,11 @@ export function CourseCard({ course }: { course: Course }) {
         </h3>
         <p className="line-clamp-2 text-sm text-muted">{course.subtitle}</p>
         <p className="mt-auto flex items-center gap-2 pt-2 text-sm font-semibold">
-          <Avatar name={course.instructorName} className="size-7 text-xs" />
+          <Avatar
+            name={course.instructorName}
+            src={course.instructorAvatarUrl}
+            className="size-7 text-xs"
+          />
           {course.instructorName}
         </p>
         <p className="flex items-center gap-1 text-sm text-muted">

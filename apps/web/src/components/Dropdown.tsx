@@ -8,6 +8,8 @@ export function Dropdown({
   align = 'left',
   className = '',
   panelClass = 'w-64',
+  disabled,
+  title,
   children,
   onToggle,
 }: {
@@ -16,7 +18,10 @@ export function Dropdown({
   align?: 'left' | 'right';
   className?: string;
   panelClass?: string;
-  children: ReactNode;
+  disabled?: boolean;
+  title?: string;
+  /** Une fonction reçoit de quoi refermer le panneau après un choix. */
+  children: ReactNode | ((close: () => void) => ReactNode);
   onToggle?: (open: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -42,9 +47,11 @@ export function Dropdown({
     <div ref={ref} className={`relative ${className}`}>
       <button
         type="button"
-        className="rounded-full"
+        className="rounded-full disabled:cursor-not-allowed disabled:opacity-40"
         aria-expanded={open}
         aria-label={label}
+        title={title}
+        disabled={disabled}
         onClick={() => {
           setOpen(!open);
           onToggle?.(!open);
@@ -52,11 +59,11 @@ export function Dropdown({
       >
         {button(open)}
       </button>
-      {open && (
+      {open && !disabled && (
         <div
           className={`card absolute top-full z-40 mt-3 animate-pop p-2 shadow-lift ${panelClass} ${align === 'right' ? 'right-0 origin-top-right' : 'left-0 origin-top-left'}`}
         >
-          {children}
+          {typeof children === 'function' ? children(() => setOpen(false)) : children}
         </div>
       )}
     </div>

@@ -1,7 +1,8 @@
 import type { InvitationPreview } from '@formeo/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FolderHeart } from 'lucide-react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { useEffect, useRef } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { Alert, ErrorState, Spinner } from '../components/ui';
 import { api } from '../lib/api';
 import { useMe, useSession, useTitle } from '../lib/hooks';
@@ -23,15 +24,30 @@ export function InvitationPage() {
     mutationFn: () => api<{ folderId: number }>(`${path}/accept`, { method: 'POST' }),
     onSuccess: async ({ folderId }) => {
       await client.invalidateQueries({ queryKey: ['folders'] });
-      await navigate(`/favoris/${folderId}`);
+      await navigate(`/favoris/${folderId}`, { replace: true });
     },
   });
+  // Au retour de l'inscription ou de la connexion, le dossier s'ouvre sans autre clic.
+  const [params] = useSearchParams();
+  const resume =
+    params.get('suite') === '1' &&
+    query.data?.status === 'PENDING' &&
+    me.data?.email.toLowerCase() === query.data.email;
+  const started = useRef(false);
+  useEffect(() => {
+    if (!resume || started.current) return;
+    started.current = true;
+    accept.mutate();
+  }, [resume]);
 
   if (query.isPending) return <Spinner />;
   if (query.isError) return <ErrorState error={query.error} />;
   const invitation = query.data;
   const mine = me.data?.email.toLowerCase() === invitation.email;
-  const credentials = new URLSearchParams({ redirect: path, email: invitation.email });
+  const credentials = new URLSearchParams({
+    redirect: `${path}?suite=1`,
+    email: invitation.email,
+  });
 
   return (
     <div className="container-page flex justify-center py-12">
@@ -65,11 +81,14 @@ export function InvitationPage() {
           </Alert>
         ) : !me.data ? (
           <div className="grid gap-3">
-            <Link to={`/connexion?${credentials}`} className="btn btn-primary btn-lg">
-              Se connecter
+            <p>
+              Pour ouvrir le dossier et suivre ses formations, il faut un compte à cette adresse.
+            </p>
+            <Link to={`/inscription?${credentials}`} className="btn btn-primary btn-lg">
+              Pas encore inscrit : créer mon compte
             </Link>
-            <Link to={`/inscription?${credentials}`} className="btn btn-secondary">
-              Créer un compte avec cette adresse
+            <Link to={`/connexion?${credentials}`} className="btn btn-secondary">
+              J’ai déjà un compte : me connecter
             </Link>
           </div>
         ) : mine ? (

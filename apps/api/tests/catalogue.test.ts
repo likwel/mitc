@@ -13,11 +13,25 @@ import {
 } from '../src/seed/catalogue.js';
 import { courseText } from '../src/seed/cours.js';
 import { domains } from '../src/seed/format.js';
+import { detailedModule, timedMinutes } from '../src/seed/modules.js';
 import { hide, parseNotions } from '../src/seed/questions.js';
 import { app, db, resetDatabase, signIn } from './helpers.js';
 
 beforeEach(resetDatabase);
 afterAll(() => db.$disconnect());
+
+type GeneratedModule = ReturnType<typeof modulesOf>[number];
+
+/** Les leçons d'un module par leur rôle : un module développé a des ateliers en plus. */
+function roles({ lessons }: GeneratedModule) {
+  const named = (start: string) => lessons.find((lesson) => lesson.title.startsWith(start));
+  return {
+    theory: lessons[0]!,
+    example: named('Exemple : ')!,
+    test: named('Test : ')!,
+    final: named('Test final'),
+  };
+}
 
 describe('catalogue de formations', () => {
   it('propose une formation par domaine et par niveau', () => {
@@ -36,7 +50,7 @@ describe('catalogue de formations', () => {
         formation.themes.length,
       );
       for (const [index, module] of modulesOf(formation).entries()) {
-        const [theory, example, test, final] = module.lessons;
+        const { theory, example, test, final } = roles(module);
         expect(theory!.content).toContain('## L’essentiel');
         expect(example!.content).toContain('## Exemple');
         expect(test!.questions!.length).toBeGreaterThanOrEqual(2);
@@ -126,7 +140,7 @@ describe('catalogue de formations', () => {
       };
       for (const [index, module] of modules.entries()) {
         const title = `${formation.title} › ${module.title}`;
-        const [, , test, final] = module.lessons;
+        const { test, final } = roles(module);
         // Chaque réponse d'un test de chapitre est enseignée dans ce chapitre.
         for (const question of test!.questions!) {
           const answer = question.choices.find((choice) => choice.isCorrect)!.label;
@@ -195,7 +209,7 @@ describe('catalogue de formations', () => {
       for (const [index, module] of modulesOf(formation).entries()) {
         const sheet = essentials[formation.domain][formation.level][index]!;
         const notions = parseNotions(sheet);
-        const questions = module.lessons[2]!.questions!;
+        const questions = roles(module).test.questions!;
         const answers = questions.map((q) => q.choices.find((c) => c.isCorrect)!.label);
         for (const { term } of notions) expect(answers, module.title).toContain(term);
         expect(questions.length).toBeLessThanOrEqual(40);
@@ -215,7 +229,7 @@ describe('catalogue de formations', () => {
         const kit = examples[formation.domain][formation.level]?.[index];
         if (!kit) continue;
         withFiles += 1;
-        const { content } = module.lessons[1]!;
+        const content = roles(module).example.content!;
         for (const [name, , code] of kit.files) {
           expect(content).toContain(`fichier=${name}\n`);
           expect(code, name).not.toContain('~~~');
@@ -303,6 +317,79 @@ describe('catalogue de formations', () => {
     expect(await importCatalogue(db, teacher.id)).toMatchObject({ enriched: 0 });
   });
 
+  it('chronomètre chaque module développé, et corrige chacun de ses exercices', () => {
+    let developed = 0;
+    for (const formation of formations) {
+      for (const [index, module] of modulesOf(formation).entries()) {
+        const detail = detailedModule(formation.domain, formation.level, index);
+        if (!detail) continue;
+        developed += 1;
+        const where = `${formation.title} › ${module.title}`;
+        for (const { title, minutes, content } of [...detail.workshops, detail.example]) {
+          // Les parties annoncées remplissent exactement la durée de la leçon.
+          expect(timedMinutes(content), `${where} › ${title}`).toBe(minutes);
+          const numbers = (kind: string) =>
+            [...content.matchAll(new RegExp(`^### ${kind} (\\d+)`, 'gm'))].map((m) => m[1]);
+          expect(numbers('Corrigé'), `${where} › ${title}`).toEqual(
+            expect.arrayContaining(numbers('Exercice')),
+          );
+        }
+        for (const lesson of module.lessons) {
+          expect(lessonSchema.safeParse(lesson).error?.issues, where).toBeUndefined();
+        }
+      }
+    }
+    expect(developed).toBeGreaterThanOrEqual(1);
+  });
+
+  it('ajoute les ateliers à un module resté tel quel, sans perdre la progression', async () => {
+    const teacher = await signIn('INSTRUCTOR');
+    await importCatalogue(db, teacher.id);
+    const formation = formations.find((f) => f.domain === 'web' && f.level === 'BEGINNER')!;
+    const [title, hours] = formation.themes[1]!;
+    const module = await db.module.findFirstOrThrow({
+      where: { title, course: { title: formation.title } },
+      include: { course: true, lessons: { orderBy: { position: 'asc' } } },
+    });
+    const full = module.lessons.map((l) => l.title);
+    expect(full).toHaveLength(6);
+
+    // Retour au module d'avant les ateliers : « Comprendre », « Exemple » et test.
+    const [theory, ...rest] = module.lessons;
+    const [example, test] = rest.slice(-2);
+    await db.lesson.deleteMany({
+      where: { moduleId: module.id, id: { notIn: [theory!.id, example!.id, test!.id] } },
+    });
+    const kit = example!.content.split('\n\n## 1. ')[0]!;
+    await db.lesson.update({
+      where: { id: example!.id },
+      data: { content: kit, durationMinutes: 155, position: 2 },
+    });
+    await db.lesson.update({ where: { id: test!.id }, data: { position: 3 } });
+    const student = await signIn('STUDENT');
+    await student.agent.post(`/api/courses/${module.course.slug}/enroll`).expect(201);
+    await student.agent
+      .post(`/api/learn/${module.course.slug}/lessons/${theory!.id}/complete`)
+      .expect(200);
+
+    expect(await importCatalogue(db, teacher.id)).toMatchObject({ developed: 1 });
+    const after = await db.lesson.findMany({
+      where: { moduleId: module.id },
+      orderBy: { position: 'asc' },
+    });
+    expect(after.map((l) => l.title)).toEqual(full);
+    expect([after[0]!.id, after[4]!.id, after[5]!.id]).toEqual([theory!.id, example!.id, test!.id]);
+    expect(after.reduce((t, l) => t + l.durationMinutes, 0)).toBe(hours * 60);
+    expect(await db.lessonProgress.count({ where: { lessonId: theory!.id } })).toBe(1);
+    // Rejoué, il n'ajoute rien ; une leçon retouchée à la main n'est pas touchée.
+    expect(await importCatalogue(db, teacher.id)).toMatchObject({ developed: 0 });
+    await db.lesson.deleteMany({
+      where: { moduleId: module.id, title: { startsWith: 'Atelier' } },
+    });
+    await db.lesson.update({ where: { id: example!.id }, data: { content: 'Mon exemple' } });
+    expect(await importCatalogue(db, teacher.id)).toMatchObject({ developed: 0 });
+  });
+
   it('reprend les durées et les prix du syllabus pour le niveau débutant', async () => {
     const teacher = await signIn('INSTRUCTOR');
     await importCatalogue(db, teacher.id);
@@ -310,7 +397,7 @@ describe('catalogue de formations', () => {
     const response = await request(app).get('/api/courses?level=BEGINNER&pageSize=48').expect(200);
     const beginners = [];
     for (const card of response.body.items) {
-      // Les listes ne montrent pas le prix par défaut ; la fiche, si.
+      // Le prix par heure est masqué par défaut ; la fiche garde le total estimatif.
       expect(card.price).toBeNull();
       const detail = (await request(app).get(`/api/courses/${card.slug}`)).body;
       beginners.push([card.durationMinutes / 60, card.sessionCount, detail.price.totalAr]);

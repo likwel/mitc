@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { db } from '../../db.js';
 import { conflict, notFound } from '../../lib/errors.js';
 import { parse, parseId } from '../../lib/validate.js';
-import { publicUserSelect, requireRole, requireUser } from '../../middleware/auth.js';
+import { publicUserSelect, requireRole, requireUser, toUser } from '../../middleware/auth.js';
 import { listStatements, payStatement, rejectStatement } from '../timesheet/timesheet.service.js';
 
 const adminUserSelect = {
@@ -26,7 +26,7 @@ async function listUsers(): Promise<AdminUser[]> {
     take: 500,
   });
   return users.map(({ _count, createdAt, ...user }) => ({
-    ...user,
+    ...toUser(user),
     createdAt: createdAt.toISOString(),
     courseCount: _count.courses,
     enrollmentCount: _count.enrollments,

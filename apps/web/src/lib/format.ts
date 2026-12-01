@@ -1,4 +1,4 @@
-import type { PriceSummary } from '@formeo/shared';
+import type { PriceSummary, Role } from '@formeo/shared';
 
 export function formatDuration(minutes: number): string {
   if (minutes < 60) return `${minutes} min`;
@@ -17,11 +17,14 @@ export const formatDate = (iso: string) =>
 export const formatRating = (value: number) =>
   value.toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
+/** Page d'arrivée après connexion : seuls les apprenants suivent des formations. */
+export const homePath = (role: Role) => (role === 'STUDENT' ? '/mes-formations' : '/studio');
+
 /** N'accepte qu'un chemin interne, pour ne jamais rediriger vers un autre site. */
-export function safeRedirect(target: string | null): string {
+export function safeRedirect(target: string | null, fallback = '/mes-formations'): string {
   return target && /^\/(?![/\\])[^\\]*$/.test(target) && !/[\u0000-\u001f]/.test(target)
     ? target
-    : '/mes-formations';
+    : fallback;
 }
 
 /** Adresse du lecteur intégré pour YouTube et Vimeo, ou null pour un fichier vidéo. */
@@ -77,6 +80,14 @@ export function formatClock(seconds: number): string {
 }
 
 export const formatWorked = (seconds: number) => formatDuration(Math.floor(seconds / 60));
+
+/** Temps réellement passé : les secondes comptent tant qu'il y en a moins d'une heure. */
+export function formatSpent(seconds: number): string {
+  if (seconds >= 3600) return formatWorked(seconds);
+  const minutes = Math.floor(seconds / 60);
+  const rest = Math.floor(seconds % 60);
+  return minutes ? `${minutes} min ${String(rest).padStart(2, '0')} s` : `${rest} s`;
+}
 
 export const formatTime = (iso: string) =>
   new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });

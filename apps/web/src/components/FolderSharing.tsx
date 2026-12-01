@@ -1,4 +1,9 @@
-import { invitationSchema, type CreatedInvitation, type FolderDetail } from '@formeo/shared';
+import {
+  invitationSchema,
+  type CreatedInvitation,
+  type FolderDetail,
+  type MailStatus,
+} from '@formeo/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Check, Copy, Mail, Send, UserMinus } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
@@ -19,9 +24,18 @@ const statusColors = {
   EXPIRED: 'bg-slate-200 text-slate-700',
 };
 
+const outcomes: Record<MailStatus, (email: string) => string> = {
+  SENT: (email) => `Invitation envoyée par e-mail à ${email}.`,
+  NOT_CONFIGURED: (email) =>
+    `Aucun e-mail n’est parti : aucun serveur d’envoi n’est configuré. Transmettez ce lien à ${email}.`,
+  FAILED: (email) =>
+    `L’envoi a échoué (serveur d’e-mail injoignable ou identifiants refusés). Transmettez ce lien à ${email}.`,
+};
+
 /** Lien d'une invitation tout juste créée : à transmettre si l'e-mail n'est pas parti. */
 function InvitationLink({ created, email }: { created: CreatedInvitation; email: string }) {
   const [copied, setCopied] = useState(false);
+  const sent = created.emailStatus === 'SENT';
   const url = `${window.location.origin}${created.link}`;
   const mail = new URLSearchParams({
     subject: `Dossier « ${created.folder.name} » sur Formeo`,
@@ -37,11 +51,13 @@ function InvitationLink({ created, email }: { created: CreatedInvitation; email:
 
   return (
     <div role="status" className="space-y-3 rounded-xl border border-brand-300 bg-brand-50 p-4">
-      <p className="font-semibold">
-        {created.emailSent
-          ? `Invitation envoyée à ${email}.`
-          : `L’invitation est prête, mais aucun e-mail n’est parti : transmettez ce lien à ${email}.`}
-      </p>
+      <p className="font-semibold">{outcomes[created.emailStatus](email)}</p>
+      {sent && created.localLink && (
+        <Alert>
+          Le lien écrit dans l’e-mail pointe vers cet ordinateur (localhost) : il ne s’ouvrira pas
+          ailleurs. Réglez APP_URL avec l’adresse publique du site, puis invitez à nouveau.
+        </Alert>
+      )}
       <div className="flex flex-wrap gap-2">
         <input
           className="input min-w-0 flex-1 basis-60 !py-1.5 text-sm"
@@ -58,7 +74,7 @@ function InvitationLink({ created, email }: { created: CreatedInvitation; email:
           )}
           {copied ? 'Copié' : 'Copier'}
         </button>
-        {!created.emailSent && (
+        {!sent && (
           <a
             className="btn btn-primary btn-sm"
             href={`mailto:${encodeURIComponent(email)}?${mail}`}

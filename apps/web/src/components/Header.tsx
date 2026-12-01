@@ -5,12 +5,14 @@ import {
   Clock,
   Contact,
   GraduationCap,
+  HandCoins,
   Heart,
   LayoutGrid,
   LogOut,
   Menu,
   PenTool,
   Search,
+  Settings,
   Users,
   X,
 } from 'lucide-react';
@@ -88,13 +90,20 @@ function SearchBar() {
 function userLinks(user: User) {
   const teaches = user.role !== 'STUDENT';
   return [
-    { to: '/mes-formations', label: 'Mes formations', icon: GraduationCap, show: true },
+    { to: '/mes-formations', label: 'Mes formations', icon: GraduationCap, show: !teaches },
     { to: '/favoris', label: 'Mes favoris', icon: Heart, show: true },
     { to: '/studio', label: 'Studio formateur', icon: PenTool, show: teaches },
     { to: '/studio/apprenants', label: 'Mes apprenants', icon: Contact, show: teaches },
     { to: '/studio/heures', label: 'Mes heures', icon: Clock, show: teaches },
+    { to: '/studio/reglements', label: 'Règlements apprenants', icon: HandCoins, show: teaches },
+    { to: '/parametres', label: 'Paramètres', icon: Settings, show: true },
     { to: '/admin/utilisateurs', label: 'Utilisateurs', icon: Users, show: user.role === 'ADMIN' },
-    { to: '/admin/paiements', label: 'Paiements', icon: Banknote, show: user.role === 'ADMIN' },
+    {
+      to: '/admin/paiements',
+      label: 'Paiements formateurs',
+      icon: Banknote,
+      show: user.role === 'ADMIN',
+    },
   ].filter((link) => link.show);
 }
 
@@ -173,9 +182,11 @@ export function Header() {
         <nav aria-label="Compte" className="ml-auto flex items-center gap-3 sm:gap-5">
           {user ? (
             <>
-              <NavLink to="/mes-formations" className="nav-link hidden lg:block">
-                Mes formations
-              </NavLink>
+              {user.role === 'STUDENT' && (
+                <NavLink to="/mes-formations" className="nav-link hidden lg:block">
+                  Mes formations
+                </NavLink>
+              )}
               {user.role !== 'STUDENT' && (
                 <>
                   <NavLink to="/studio" end className="nav-link hidden lg:block">
@@ -183,6 +194,9 @@ export function Header() {
                   </NavLink>
                   <NavLink to="/studio/heures" className="nav-link hidden xl:block">
                     Mes heures
+                  </NavLink>
+                  <NavLink to="/studio/reglements" className="nav-link hidden xl:block">
+                    Règlements
                   </NavLink>
                   <div className="max-sm:hidden">
                     <RunningTimer />
@@ -214,6 +228,7 @@ export function Header() {
                   button={() => (
                     <Avatar
                       name={user.name}
+                      src={user.avatarUrl}
                       className="size-9 text-sm transition-transform hover:scale-105"
                     />
                   )}

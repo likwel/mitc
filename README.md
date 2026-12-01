@@ -125,9 +125,34 @@ Avant de modifier les textes d'une version déjà importée, enregistrer les emp
 leçons générées dans `seed/versions/` : l'import ne remplace que les leçons restées identiques à
 une version connue (`lecons-v1.json` : première version des cours).
 
-Chaque chapitre contient trois leçons : **Comprendre** (explications), **Exemple** (avec un
-exercice) et **Test**. Leurs durées totalisent les heures du programme. Le texte se trouve dans
-`apps/api/src/seed/chapitres/` (un fichier par domaine).
+Chaque chapitre contient au moins trois leçons : **Comprendre** (explications), **Exemple**
+(avec un exercice) et **Test**. Leurs durées totalisent les heures du programme. Le texte se
+trouve dans `apps/api/src/seed/chapitres/` (un fichier par domaine).
+
+### Modules développés (ateliers)
+
+Un module **développé** reçoit des ateliers entre « Comprendre » et « Exemple » : démonstrations
+pas à pas, exercices corrigés, étude de cas et points à retenir, chacun avec son temps. Un seul
+l'est pour l'instant, comme modèle : **Développement Web débutant, « Responsive design et
+Bootstrap »** (4 h). Les 119 autres modules n'ont que leurs trois leçons : leur texte est loin de
+couvrir leur durée.
+
+Un fichier par module dans `apps/api/src/seed/modules/`, nommé
+`<domaine>-<niveau>-<numéro du chapitre>.md` :
+
+```text
+=== @comprendre | 35              durée de la leçon « Comprendre »
+=== Atelier 1 : titre | 60        un atelier
+## 1. Première partie · 5 min     les temps des parties font la durée de la leçon
+### Exercice 1 · titre            chaque exercice a son « ### Corrigé 1 »
+=== @exemple | 30                 durée de « Exemple », et ce qui s'ajoute à sa suite
+```
+
+Les durées, test compris, doivent égaler celles du chapitre : la génération échoue sinon, et
+`catalogue.test.ts` vérifie les temps et les corrigés. `npm run db:catalogue -- adresse` ajoute
+les ateliers à une base existante, seulement si les leçons du module n'ont pas été retouchées ;
+la progression est conservée. Les exemples de ces textes n'ont pas tous été exécutés : à faire
+relire par un formateur.
 
 ### Exemples : Aperçu, Code et fichiers
 
@@ -185,28 +210,94 @@ Après l'import, les formations se modifient dans le studio.
 ## Tarifs
 
 - Le tarif est **horaire, par participant et par module** (studio, onglet « Programme »).
-- Un module sans tarif prend le **taux horaire du formateur** (« Mes heures »). Ce taux, qui
-  sert aussi à calculer sa rémunération, devient donc visible sur la fiche de ces modules.
+- Un module sans tarif prend le **taux horaire du formateur** (« Mes heures »). Ce taux sert
+  aussi à calculer sa rémunération : il est public sur les formations qui affichent leur prix.
 - S'il manque le tarif d'un seul module, le prix de la formation est « Non défini ».
-- La fiche affiche le prix par heure (une fourchette si les modules diffèrent), le tarif de
-  chaque module et, à la demande, le **prix total estimatif** détaillé.
-- Les **listes** (catalogue, accueil, favoris) n'affichent pas le prix par défaut. Le créateur
-  l'active par formation ou pour tout son studio. Un prix masqué n'est pas envoyé au navigateur
-  dans les listes et ne compte pas dans le tri par prix ; il reste public sur la fiche.
+- Le **prix par heure est masqué par défaut**. Le créateur l'active par formation ou pour tout
+  son studio.
+
+| Endroit                              | Prix par heure affiché                                                        | Prix par heure masqué (défaut)                                                    |
+| ------------------------------------ | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Listes (catalogue, accueil, favoris) | Prix par heure                                                                | Aucun prix                                                                        |
+| Fiche                                | Prix par heure, tarif de chaque module, total estimatif détaillé à la demande | À la demande : total estimatif et prix par heure ; rien s'ils ne sont pas définis |
+
+- Sous le total estimatif, la fiche écrit « soit … Ar / heure » (« en moyenne » quand les modules
+  n'ont pas le même tarif), que le prix par heure soit affiché ou non.
+- Quand il est masqué, le tarif **de chaque module** n'est pas envoyé au navigateur (fiche,
+  lecteur, salle de cours) et les listes ne reçoivent ni ne trient aucun prix.
+
+### Temps facturé et montant à payer
+
+- L'apprenant paie le **temps réellement passé** : pour chaque module, le temps chronométré × le
+  tarif horaire du module (sinon celui du formateur). Le montant peut être **inférieur ou
+  supérieur à l'estimation**, calculée sur la durée prévue.
+- Le montant est **figé quand la formation est terminée** : les révisions ne sont pas facturées.
+- Le temps court tant que le lecteur ou la salle de cours est ouvert et que la formation n'est pas
+  en pause, même en arrière-plan (une séance dure 12 h au maximum). La plateforme ne détecte pas
+  l'inactivité.
+- Le temps qui n'est rattaché à aucun module n'est pas facturé. « Non défini » si un module
+  travaillé n'a aucun tarif. Le montant suit les tarifs actuels.
+- L'apprenant voit le temps écoulé, le montant facturé et ce qu'il reste à payer sur la fiche,
+  dans « Mes formations » (badge « Heures et prix »), en tête du lecteur, en salle de cours et à la
+  fin de la formation. Le formateur voit les mêmes chiffres.
+- Les bandeaux au-dessus de la leçon sont **repliés par défaut**, dans le lecteur comme en salle
+  de cours : la languette « Infos » les ouvre, ✕ les referme. Le choix est mémorisé par
+  navigateur, séparément pour chacun. En salle, ce qui attend
+  une action (demande de main, admission) reste affiché ; la languette passe à l'ambre quand le
+  temps estimé du chapitre est atteint.
 
 ## Favoris et dossiers partagés
 
 - Le cœur d'une formation la range dans un ou plusieurs **dossiers** (page « Favoris »).
 - Le propriétaire invite une personne par **adresse e-mail**. Elle voit uniquement les
   formations de ce dossier, sans pouvoir le modifier ; une formation retirée du catalogue n'est
-  plus montrée.
+  plus montrée. Un compte apprenant peut suivre ces formations.
+- La personne **sans compte doit s'inscrire** (avec l'adresse invitée, déjà remplie) : le dossier
+  s'ouvre ensuite sans autre clic.
 - Le lien d'invitation vaut 30 jours, pour un compte à l'adresse invitée seulement. Inviter à
   nouveau remplace le lien ; le propriétaire peut annuler ou retirer l'accès à tout moment.
-- **Envoi des e-mails** : renseigner `SMTP_URL`, `MAIL_FROM` et `APP_URL` dans `.env` (voir
-  `.env.example`). Sans serveur configuré, rien n'est envoyé : le lien s'affiche au
-  propriétaire, avec un bouton qui ouvre sa messagerie.
 - Les adresses des comptes ne sont pas vérifiées à l'inscription : l'accès repose sur la
   possession du lien **et** d'un compte à l'adresse invitée.
+
+### Faire partir les e-mails
+
+Sans serveur d'envoi, rien n'est envoyé : le lien s'affiche au propriétaire, avec un bouton qui
+ouvre sa messagerie. Pour l'envoi automatique, ajouter dans `.env` (exemple Gmail, avec un
+[mot de passe d'application](https://myaccount.google.com/apppasswords), sans espaces) :
+
+```ini
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USER=votre.compte@gmail.com
+SMTP_PASSWORD=motdepassedapplication
+MAIL_FROM=Formeo <votre.compte@gmail.com>
+APP_URL=https://adresse-publique-du-site
+```
+
+Puis **relancer `npm run dev`** et essayer :
+
+```bash
+npm run mail:test -- votre@adresse
+```
+
+- `APP_URL` est l'adresse écrite dans les liens. Sans elle, c'est `http://localhost:5180`, que
+  seul cet ordinateur ouvre (l'interface le signale). Avec un tunnel, y mettre son adresse.
+- Tout autre fournisseur SMTP convient ; `SMTP_URL` reste possible à la place de `SMTP_HOST`.
+
+## Temps passé sur une formation
+
+- Chaque passage sur une leçon est une **étape** enregistrée : début, fin, et ce qui l'a close
+  (changement de leçon, pause, sortie de la formation, interruption faute de signal). Le lecteur
+  et la salle de cours alimentent le même journal.
+- Le **temps écoulé** additionne toutes les séances de la formation.
+- Le **temps total final** est figé quand toutes les leçons sont terminées ; les révisions
+  continuent d'augmenter le temps écoulé, sans le modifier.
+- « Détail du temps » (fiche, lecteur, « Mes formations », et « Mes apprenants » pour le
+  formateur et les administrateurs) donne le temps par leçon et les 100 dernières étapes.
+- Le temps compte tant que le lecteur est ouvert, même en arrière-plan : la plateforme ne mesure
+  pas l'attention. La pause l'arrête.
+- Les séances antérieures au suivi par étape comptent dans le temps écoulé, sous « Temps sans détail
+  par leçon ». Le temps final des formations déjà terminées a été calculé à la mise à jour.
 
 ## Séances, notifications et visioconférence
 
@@ -214,6 +305,11 @@ Après l'import, les formations se modifient dans le studio.
   chapitre, numéros de séance).
 - Ouvrir le lecteur démarre le **chronomètre de séance** de l'apprenant (pause possible). La
   séance s'arrête à la fermeture du lecteur, ou après 150 s sans signal ; 12 h au maximum.
+- La **pause est commune** au lecteur, à la salle de cours et à tous les onglets (visible en
+  quelques secondes) : tant que l'apprenant ne reprend pas, aucune page ne relance le temps.
+  **Quitter la salle de cours ou raccrocher met en pause** ; rejoindre la visio reprend. Une
+  pause arrête aussi les séances en cours sur ses autres formations.
+- Ouvrir la salle de cours d'une inscription marque ses notifications comme **vues**.
 - Le formateur du cours est **notifié** avec le même chronomètre (délai de quelques secondes),
   puis à nouveau seulement après 15 minutes d'interruption. Il suit ses apprenants dans
   « Mes apprenants ».
@@ -221,32 +317,139 @@ Après l'import, les formations se modifient dans le studio.
   leçons), une alerte propose de continuer ou de quitter, une fois par chapitre et par navigateur.
 - En salle de cours, l'apprenant et le formateur voient le **même chronomètre** (séance, pause et
   chapitre de l'apprenant) ; seul l'apprenant le met en pause.
-- L'apprenant et son formateur peuvent s'appeler en **visioconférence** (WebRTC) : micro,
-  caméra, partage d'écran. L'appel passe directement entre les deux navigateurs, sans
-  enregistrement.
+- La **visioconférence** (WebRTC) réunit le formateur et ses apprenants : micro, caméra,
+  partage d'écran. Il y a **une salle par formation**, de 6 personnes au maximum. L'image et le
+  son passent directement de navigateur à navigateur, sans enregistrement.
+- Un apprenant qui arrive alors qu'un autre est déjà là attend que le formateur l'**admette**.
+- La salle en direct passe par un **WebSocket** (`/api/calls/socket`), ouvert avec un ticket à
+  usage unique. Les « Server-Sent Events » ne sont pas utilisés : les tunnels rapides Cloudflare
+  ne les prennent pas en charge.
+- **Coupures** : si seul le canal vers le serveur tombe, l'image et le son continuent. Le serveur
+  garde la place 20 s et la reprise se fait sans refaire la liaison. Un canal muet est remplacé
+  après 25 s, et les essais durent environ cinq minutes (immédiats au retour du réseau ou de la
+  page). Une liaison vidéo interrompue est relancée, puis recréée ; la caméra ou le micro perdus
+  sont redemandés. Un écran remplacé par un autre du même compte ne reprend pas sa place.
+
+### Essayer avec un tunnel
+
+`cloudflared tunnel --url http://localhost:5180` donne une adresse en HTTPS, nécessaire à la
+caméra sur un autre appareil. Elle change à chaque lancement : l'ajouter à
+`server.allowedHosts` dans `apps/web/vite.config.ts` (ou y mettre `'.trycloudflare.com'`).
 
 Points à prévoir en production :
 
 | Sujet               | À faire                                                                               |
 | ------------------- | ------------------------------------------------------------------------------------- |
 | HTTPS               | Obligatoire pour la caméra et le micro (hors `localhost`, donc aussi en réseau local) |
-| Réseaux restrictifs | Ajouter un relais TURN (`TURN_URL`, voir `.env.example`)                              |
+| Réseaux restrictifs | Relais TURN **nécessaire** (4G, entreprise) : `TURN_URL`, voir `.env.example`         |
 | STUN                | Par défaut le serveur public de Google, modifiable avec `STUN_URL`                    |
 | Plusieurs instances | Les salons d'appel sont en mémoire : une seule instance d'API                         |
+| Mandataire inverse  | Laisser passer le WebSocket (`Upgrade`) sur `/api/calls/socket`                       |
+
+## Paramètres du compte
+
+- La page « Paramètres » (menu du compte) permet de modifier le **nom**, la présentation,
+  l'adresse e-mail (mot de passe demandé), le **mot de passe** et la **photo de profil**.
+- Changer de mot de passe ferme les connexions ouvertes sur les autres appareils.
+- La photo est recadrée au centre et réduite à 256 px par le navigateur, puis enregistrée en base
+  (200 Ko au maximum ; JPEG, PNG ou WebP). Elle est servie par une adresse aléatoire, publique
+  comme le nom qu'elle accompagne.
+
+## Règlements des apprenants
+
+La plateforme **enregistre** les règlements reçus ; elle n'encaisse rien.
+
+- **Page « Règlements »** (formateurs et administrateurs, `/studio/reglements`) : facturé,
+  encaissé, impayé, avances et trop-perçus ; encaissements des six derniers mois et par moyen de
+  paiement ; saisie d'un règlement ; comptes filtrables (« Impayés », « Non soldés ») avec
+  recherche ; 100 derniers règlements, annulables.
+- **Saisie** pour un module ou pour toute la formation : montant, date, moyen, référence. Aussi
+  depuis « Mes apprenants ».
+- Tant que la formation est en cours, on peut encaisser **d'avance** jusqu'à l'estimation (ou
+  jusqu'au facturé s'il la dépasse). Terminée, on n'encaisse que le facturé ; ce qui a été payé en
+  plus apparaît comme **trop-perçu**.
+- Une erreur **s'annule** : la ligne reste dans l'historique et ne compte plus.
+- Un règlement sur toute la formation couvre d'abord le facturé, dans l'ordre du programme.
+- Situations : **Impayé** (du temps facturé n'est pas réglé), **À jour**, **Soldé**, « Tarif non
+  défini ».
+- La fenêtre **« Mes paiements »** montre à l'apprenant l'estimation, le facturé, l'écart, le
+  détail prévu et réalisé de chaque module et l'historique, sans pouvoir les modifier.
+
+## Modifier les leçons
+
+Le studio, la fiche d'une formation (icône sur chaque leçon) et la salle de cours (formateur,
+nouvel onglet) ouvrent l'**éditeur Markdown** : boutons de mise en forme, raccourcis Ctrl+B, I
+et K, insertion d'un exemple avec aperçu, affichage « Écrire », « Aperçu » ou les deux. Quitter
+avec des changements demande confirmation. Une salle de cours ouverte affiche aussitôt la leçon
+enregistrée.
 
 ## Salle de cours et PDF
 
-- **Salle de cours** (`/visio/<inscription>`) : la visio et la leçon côte à côte. La page a la
-  même mise en page sur les deux écrans ; celui qui présente (le formateur par défaut) impose
-  la leçon et le défilement, et montre son pointeur et le texte qu'il surligne. L'autre peut
-  « Prendre la main » ou lire librement puis « Suivre à nouveau ». Pendant l'appel, sur petit
-  écran, la page est réduite plutôt que remise en forme.
-- **Tests en direct** : seul l'apprenant répond ; le formateur voit les réponses se cocher puis
-  la correction. La validation compte comme dans le lecteur, que la visio soit rejointe ou non.
-  L'état partagé est gardé en mémoire par l'API ; les scores sont en base.
+- **Salle de cours** (`/visio/<inscription>`) : la visio et la leçon côte à côte. Pendant
+  l'appel, **tout le monde voit le même passage** : leçon, défilement, onglets des exemples,
+  pointeur et texte surligné. La page prend la hauteur du plus petit écran présent ; sur petit
+  écran, elle est réduite plutôt que remise en forme. En bas, le bandeau « Fin de la zone
+  partagée » est toujours affiché, y compris après une coupure du serveur ou de l'appel.
+- **Reprise** : la salle se rouvre sur la dernière leçon travaillée, à la même hauteur. Chaque
+  personne a son repère (la lecture dans le lecteur de leçons compte aussi pour l'apprenant) ;
+  le formateur reprend au plus récent entre le sien et celui de l'apprenant, et ses lectures ne
+  déplacent pas l'apprenant. Un lien depuis une leçon ouvre cette leçon.
+- **Caméra coupée ou inaccessible** : la photo (ou les initiales) et le nom remplacent l'image,
+  et un repère signale un micro coupé.
+- **À deux** (un apprenant et son formateur) : chacun agit sur la page et l'autre le voit.
+- **À plusieurs apprenants** : le formateur mène. Un apprenant **lève la main** pour faire
+  défiler, changer de leçon, ouvrir un onglet ou répondre au test ; le formateur accorde, refuse
+  ou reprend, à une seule personne à la fois, en temps réel.
+- Sans la main, choisir une leçon (liste ou flèches) la **propose** : si le formateur accepte,
+  tout le monde y va et l'apprenant mène la page.
+- **Discussion** : le bouton rond en bas à droite ouvre une messagerie entre les personnes
+  présentes dans la salle. Les messages restent en mémoire, **sans être enregistrés**, tant que
+  quelqu'un est connecté, et sont **rendus à qui revient**. Ils s'effacent quand tout le monde a
+  quitté (30 s plus tard si la dernière personne a été coupée). Un apprenant qui vient pour la
+  première fois ne lit pas les échanges tenus avec un autre avant son arrivée. Quand quelqu'un
+  écrit, les autres voient « … est en train d'écrire », même panneau fermé.
+- **Profils** : un clic sur un nom (salle de cours, discussion, listes des apprenants et des
+  règlements, comptes de l'administration, formateur sur la fiche d'une formation) ouvre une
+  fenêtre avec la photo, la présentation et un aperçu des formations liées, sans adresse e-mail.
+  Un formateur qui publie des formations est visible de tous. Un apprenant n'est visible que de
+  lui-même, de ses formateurs (leurs seules formations, avec son avancement), des
+  administrateurs et des participants de la même séance en direct (la formation commune, sans
+  avancement).
+- **Main levée et partage d'écran** : l'apprenant a un bouton « Lever la main » à côté du micro,
+  même à deux (le formateur est prévenu et répond « Vu »), et un bouton de partage d'écran.
+  La plupart des navigateurs de téléphone et de tablette **ne permettent pas** le partage
+  d'écran : le bouton l'explique.
+- **Ardoise** (icône crayon) : elle remplit la place de la leçon, avec un fond au choix (points,
+  quadrillage, lignes, uni).
+  - **Écrire** à la main (stylo ou surligneur) ou **au clavier**. Un texte se déplace (le
+    glisser, ou sa poignée pendant la saisie), s'agrandit en tirant son coin, et change de taille,
+    de couleur, de graisse et d'écriture (manuscrite, simple, code). Un appui le corrige.
+  - **Formes** pour les schémas et les algorithmes : rectangle, carré, rond, ellipse, début/fin,
+    décision, entrée/sortie, triangle, ligne et flèche. Déplacées, redimensionnées, remplies,
+    dupliquées, recolorées et annotées avec « Choisir et déplacer ».
+  - **Deux gommes** : manuelle (efface en frottant) et de forme entière. « Annuler » (Ctrl + Z)
+    et « Rétablir » (Ctrl + Maj + Z) portent sur ses propres gestes.
+  - **Défilement et zoom** : molette ou pavé tactile (Ctrl + molette pour zoomer), outil main,
+    barre d'espace, deux doigts sur écran tactile, barres de défilement, « Voir tout ». En salle,
+    les autres suivent ; sans la main, chacun peut regarder ailleurs.
+  - **Raccourcis** : V choisir, H main, P stylo, S surligneur, T texte, E et R gommes.
+  - **Pages** : un onglet chacune (12 au plus), renommable et supprimable.
+  - **Fichiers** : la page s'enregistre dans un fichier `.ardoise.json`, réimportable dans un
+    nouvel onglet, ou se télécharge en image PNG.
+  - En salle, tout est partagé en direct avec les mêmes droits que la page de la leçon, puis
+    **effacé à la fin de la séance** (et au redémarrage du serveur). Hors appel, l'ardoise est
+    conservée dans le navigateur de l'appareil.
+- **Mes notes** (salle de cours et lecteur) : carnet personnel par formation, enregistré
+  automatiquement, que seul son auteur peut lire ; téléchargeable en Markdown.
+- **Tests en direct** : les réponses cochées et la correction se voient chez tous. Seul un
+  apprenant qui a la main valide le test, pour lui-même. La validation compte comme dans le
+  lecteur, que la visio soit rejointe ou non. L'état partagé est gardé en mémoire par l'API ; les
+  scores sont en base.
 - **Fin de leçon** : « Terminer et suivant » (ou « Terminer le chapitre et suivant ») valide la
-  leçon de l'apprenant et mène à la suivante ; qui clique prend la main, l'autre suit. Le
-  formateur avance sans rien valider, et un test doit être réussi avant d'être terminé.
+  leçon et mène tout le monde à la suivante. L'apprenant la valide pour lui ; le **formateur**
+  pour les apprenants présents dans la salle (hors de la salle : pour celui de la séance), avec
+  une confirmation avant de terminer la formation. Personne ne valide un test à la place de
+  l'apprenant : le formateur peut seulement passer à la suite.
 - **Navigation** : choix de la leçon et d'une section avec recherche, disposition « Leçon »,
   « Les deux » ou « Visio » (masquer la vidéo ne coupe pas le son), vidéo en plein écran.
   Hors appel, la page s'ajuste aux petits écrans.
@@ -270,6 +473,10 @@ enregistre le paiement mais n'effectue aucun transfert d'argent.
 
 - L'inscription crée un **apprenant**. Un administrateur attribue le rôle de formateur depuis
   « Utilisateurs ».
+- **Seul un compte apprenant suit une formation** : inscription, lecteur, tests, avis,
+  chronomètre. Formateurs et administrateurs consultent les fiches, préparent leurs formations
+  dans le studio et rejoignent la salle de cours de leurs apprenants. Les inscriptions d'un
+  compte devenu formateur sont conservées mais fermées tant qu'il n'est pas redevenu apprenant.
 - Un **formateur** ne voit et ne modifie que ses formations ; un administrateur les voit toutes.
 - Publier exige une description et au moins une leçon. Retirer une formation du catalogue laisse
   l'accès aux inscrits.
@@ -282,7 +489,7 @@ enregistre le paiement mais n'effectue aucun transfert d'argent.
   n'est possible que depuis la corbeille, pour une formation sans aucun inscrit.
 - Un quiz est réussi à partir de 70 %. Les bonnes réponses ne sont envoyées qu'après réussite.
 - Le créateur (ou un administrateur) choisit dans le studio si la formation **délivre un
-  certificat**. Si oui, il est annoncé sur la fiche et dans le lecteur, remis quand toutes les
+  certificat**. Si oui, il est remis quand toutes les
   leçons sont terminées, et vérifiable à l'adresse `/certificats/<code>`. Si non, il n'apparaît
   plus dans la formation ; les certificats déjà remis restent vérifiables. En l'activant, les
   inscrits qui ont déjà terminé le reçoivent.

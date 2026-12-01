@@ -1,3 +1,4 @@
+import { LEARNERS_ONLY_MESSAGE } from '@formeo/shared';
 import { createBrowserRouter } from 'react-router';
 import { Layout, RootLayout, RouteError } from './components/Layout';
 import { RequireRole } from './components/RequireRole';
@@ -28,12 +29,16 @@ const lazy = {
     Component: (await import('./pages/ClassroomPage')).ClassroomPage,
   }),
   folders: async () => ({ Component: (await import('./pages/FoldersPage')).FoldersPage }),
+  settings: async () => ({ Component: (await import('./pages/SettingsPage')).SettingsPage }),
   folder: async () => ({ Component: (await import('./pages/FolderPage')).FolderPage }),
   invitation: async () => ({
     Component: (await import('./pages/InvitationPage')).InvitationPage,
   }),
   learners: async () => ({
     Component: (await import('./pages/studio/LearnersPage')).LearnersPage,
+  }),
+  learnerPayments: async () => ({
+    Component: (await import('./pages/studio/PaymentsPage')).PaymentsPage,
   }),
   hours: async () => ({
     Component: (await import('./pages/studio/TimesheetPage')).TimesheetPage,
@@ -58,9 +63,13 @@ export const router = createBrowserRouter([
           // Lisible sans compte : on y apprend avec quelle adresse se connecter.
           { path: 'invitations/:token', lazy: lazy.invitation },
           {
+            element: <RequireRole roles={['STUDENT']} message={LEARNERS_ONLY_MESSAGE} />,
+            children: [{ path: 'mes-formations', element: <MyLearningPage /> }],
+          },
+          {
             element: <RequireRole />,
             children: [
-              { path: 'mes-formations', element: <MyLearningPage /> },
+              { path: 'parametres', lazy: lazy.settings },
               { path: 'favoris', lazy: lazy.folders },
               { path: 'favoris/:folderId', lazy: lazy.folder },
             ],
@@ -70,6 +79,7 @@ export const router = createBrowserRouter([
             children: [
               { path: 'studio', lazy: lazy.studio },
               { path: 'studio/heures', lazy: lazy.hours },
+              { path: 'studio/reglements', lazy: lazy.learnerPayments },
               { path: 'studio/apprenants', lazy: lazy.learners },
               { path: 'studio/:courseId', lazy: lazy.course },
               { path: 'studio/:courseId/lecons/:lessonId', lazy: lazy.lesson },

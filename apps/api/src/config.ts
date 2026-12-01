@@ -20,6 +20,11 @@ const schema = z.object({
   TURN_CREDENTIAL: z.string().optional(),
   /** Serveur d'e-mail pour les invitations (« smtp://compte:motdepasse@serveur:587 »). */
   SMTP_URL: z.string().optional(),
+  /** Plus simple que SMTP_URL : un mot de passe n'a pas à être encodé. */
+  SMTP_HOST: z.string().optional(),
+  SMTP_PORT: z.coerce.number().int().positive().default(587),
+  SMTP_USER: z.string().optional(),
+  SMTP_PASSWORD: z.string().optional(),
   MAIL_FROM: z.string().default('Formeo <ne-pas-repondre@formeo.local>'),
   /** Adresse publique du site, écrite dans les e-mails. */
   APP_URL: z.url({ protocol: /^https?$/ }).optional(),
@@ -35,7 +40,7 @@ if (!parsed.success) {
 const env = parsed.data;
 
 // Un lien envoyé par e-mail ne se déduit jamais de la requête reçue.
-if (env.NODE_ENV === 'production' && env.SMTP_URL && !env.APP_URL) {
+if (env.NODE_ENV === 'production' && (env.SMTP_URL || env.SMTP_HOST) && !env.APP_URL) {
   throw new Error('Configuration invalide : APP_URL est nécessaire pour envoyer des e-mails.');
 }
 const localSite = `http://localhost:${env.NODE_ENV === 'production' ? env.API_PORT : 5180}`;
@@ -49,13 +54,26 @@ export const config = {
   port: env.API_PORT,
   cookieSecure: env.COOKIE_SECURE ? env.COOKIE_SECURE === 'true' : env.NODE_ENV === 'production',
   trustProxy: env.TRUST_PROXY,
-  smtpUrl: env.SMTP_URL || null,
+  smtp: env.SMTP_HOST
+    ? {
+        host: env.SMTP_HOST,
+        port: env.SMTP_PORT,
+        // 465 : chiffré d'emblée ; les autres ports passent au chiffrement après connexion.
+        secure: env.SMTP_PORT === 465,
+        auth: env.SMTP_USER ? { user: env.SMTP_USER, pass: env.SMTP_PASSWORD ?? '' } : undefined,
+      }
+    : env.SMTP_URL
+      ? { url: env.SMTP_URL }
+      : null,
   mailFrom: env.MAIL_FROM,
   appUrl: (env.APP_URL ?? localSite).replace(/\/+$/, ''),
   iceServers: [
     ...(env.STUN_URL ? [{ urls: env.STUN_URL }] : []),
-    ...(env.TURN_URL
-      ? [{ urls: env.TURN_URL, username: env.TURN_USERNAME, credential: env.TURN_CREDENTIAL }]
-      : []),
+    // Plusieurs adresses possibles, séparées par des virgules (UDP, TCP, TLS).
+    ...(env.TURN_URL?.split(',') ?? []).flatMap((url) =>
+      url.trim()
+        ? [{ urls: url.trim(), username: env.TURN_USERNAME, credential: env.TURN_CREDENTIAL }]
+        : [],
+    ),
   ],
 };

@@ -8,7 +8,7 @@ export { db };
 
 export async function resetDatabase() {
   await db.$executeRawUnsafe(
-    'TRUNCATE users, categories, courses, modules, lessons, questions, choices, enrollments, lesson_progress, quiz_attempts, reviews, time_entries, payment_statements, study_sessions, notifications, chapter_times, folders, folder_courses, folder_invitations RESTART IDENTITY CASCADE',
+    'TRUNCATE users, categories, courses, modules, lessons, questions, choices, enrollments, lesson_progress, quiz_attempts, reviews, time_entries, payment_statements, study_sessions, study_steps, notifications, chapter_times, folders, folder_courses, folder_invitations, user_avatars, learner_payments, course_notes, work_positions RESTART IDENTITY CASCADE',
   );
 }
 

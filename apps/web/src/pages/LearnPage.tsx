@@ -12,7 +12,10 @@ import {
   Award,
   Check,
   CircleCheck,
+  CirclePause,
   List,
+  NotebookPen,
+  Play,
   Video as VideoIcon,
   X,
 } from 'lucide-react';
@@ -23,15 +26,21 @@ import { Logo } from '../components/Logo';
 import { NotificationBell } from '../components/NotificationBell';
 import { StudyClock } from '../components/StudyClock';
 import { Markdown } from '../components/Markdown';
+import { NotesPanel } from '../components/NotesPanel';
 import { ChapterTimeAlert } from '../components/ChapterTimeAlert';
+import { CloseInfoButton, OpenInfoTab } from '../components/CourseInfoToggle';
 import { Confetti } from '../components/motion';
+import { LearnerAccount } from '../components/LearnerAccount';
 import { QuizForm } from '../components/QuizForm';
+import { ownTimingPath, TimingButton } from '../components/TimingDetails';
 import { useToast } from '../components/Toast';
 import { Alert, ErrorState, ProgressRing, Spinner } from '../components/ui';
 import { api, ApiError } from '../lib/api';
 import { chapterEstimate, formatRange, schedule } from '../lib/chronology';
-import { embedUrl, formatDuration, formatWorked } from '../lib/format';
+import { useCourseInfo } from '../lib/course-info';
+import { embedUrl, formatAr, formatDuration, formatSpent, formatWorked } from '../lib/format';
 import { useTitle } from '../lib/hooks';
+import { savePosition } from '../lib/position';
 import { useStudySession } from '../lib/study';
 import { lessonIcons } from './CoursePage';
 
@@ -142,7 +151,14 @@ function Lesson({
         {completedAt && (
           <div className="flex animate-pop flex-wrap items-center gap-4 rounded-2xl border border-amber-300 bg-linear-to-r from-amber-50 to-white p-5">
             <Award className="size-10 text-amber-600" aria-hidden />
-            <p className="flex-1 font-bold">Félicitations, vous avez terminé cette formation !</p>
+            <p className="flex-1 font-bold">
+              Félicitations, vous avez terminé cette formation !
+              {outline.state.finalSeconds !== null && (
+                <span className="block text-sm font-normal text-muted">
+                  Temps total final : {formatSpent(outline.state.finalSeconds)}
+                </span>
+              )}
+            </p>
             <DownloadPdf slug={slug} />
             {certificateCode && (
               <Link to={`/certificats/${certificateCode}`} className="btn btn-primary">
@@ -214,10 +230,16 @@ function Lesson({
 function Celebration({
   code,
   slug,
+  seconds,
+  lateAr,
   onClose,
 }: {
   code: string | null;
   slug: string;
+  /** Temps total final de la formation. */
+  seconds: number | null;
+  /** Montant à payer au formateur. */
+  lateAr: number | null;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -243,6 +265,10 @@ function Celebration({
         <p className="mt-2 text-muted">
           {code ? 'Votre certificat de réussite est prêt.' : 'Toutes les leçons sont validées.'}
         </p>
+        {seconds !== null && (
+          <p className="mt-3 font-bold">Temps total final : {formatSpent(seconds)}</p>
+        )}
+        {lateAr !== null && <p className="font-bold">À payer au formateur : {formatAr(lateAr)}</p>}
         <div className="mt-6 grid gap-2">
           {code && (
             <Link to={`/certificats/${code}`} className="btn btn-primary btn-lg">
@@ -264,6 +290,8 @@ export function LearnPage() {
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
   const [celebrate, setCelebrate] = useState(false);
+  const [notes, setNotes] = useState(false);
+  const info = useCourseInfo();
   useEffect(() => {
     setMenuOpen(false);
     window.scrollTo({ top: 0, behavior: 'instant' });
@@ -275,6 +303,8 @@ export function LearnPage() {
   const query = useQuery({
     queryKey: ['learn', slug],
     queryFn: () => api<LearnOutline>(`/learn/${encodeURIComponent(slug)}`),
+    // Le montant facturé avance avec le temps passé.
+    refetchInterval: 30_000,
   });
   const outline = query.data;
   const lessons = outline?.modules.flatMap((module) => module.lessons) ?? [];
@@ -286,6 +316,12 @@ export function LearnPage() {
   // La séance est chronométrée tant que le lecteur est ouvert sur une formation suivie.
   const session = useStudySession(slug, !!outline, current?.id);
   const chapter = outline?.modules.find((m) => m.lessons.some((l) => l.id === current?.id));
+  // La salle de cours reprendra à la leçon ouverte ici.
+  const enrollmentId = outline?.enrollmentId;
+  const openedId = current?.id;
+  useEffect(() => {
+    if (enrollmentId && openedId) void savePosition(enrollmentId, openedId);
+  }, [enrollmentId, openedId]);
 
   // Fête uniquement quand la formation est terminée pendant la visite.
   const completedAt = outline?.state.completedAt;
@@ -390,16 +426,18 @@ export function LearnPage() {
           aria-label="Programme"
           className={`fixed top-16 bottom-0 left-0 z-20 w-[min(20rem,85vw)] overflow-y-auto border-r border-line bg-surface transition-[translate,visibility] duration-300 ease-out-soft lg:visible lg:sticky lg:h-[calc(100dvh-4rem)] lg:w-84 lg:shrink-0 lg:translate-x-0 ${menuOpen ? 'visible translate-x-0' : 'invisible -translate-x-full'}`}
         >
-          <p className="border-b border-line px-4 py-3 text-sm">
-            <span className="text-muted">Temps étudié sur cette formation : </span>
-            <strong>{formatWorked(session.totalSeconds)}</strong>
-          </p>
-          {outline.course.certificateEnabled && (
-            <p className="flex items-center gap-2 border-b border-line px-4 py-3 text-sm">
-              <Award className="size-4 shrink-0 text-amber-600" aria-hidden />
-              Certificat à la fin de la formation
-            </p>
-          )}
+          <div className="border-b border-line px-4 py-2">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm -ml-3"
+              onClick={() => {
+                setMenuOpen(false);
+                setNotes(true);
+              }}
+            >
+              <NotebookPen className="size-4" aria-hidden /> Mes notes
+            </button>
+          </div>
           {outline.modules.map((module, i) => {
             const done = module.lessons.filter((l) => l.completed).length;
             return (
@@ -464,6 +502,41 @@ export function LearnPage() {
         </nav>
 
         <main className="min-w-0 flex-1">
+          {session.paused && (
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-amber-300 bg-amber-50 px-4 py-2 sm:px-6">
+              <p className="flex items-center gap-2 font-semibold text-amber-900">
+                <CirclePause className="size-5 shrink-0" aria-hidden />
+                Formation en pause : le temps n’est pas compté.
+              </p>
+              <button type="button" className="btn btn-primary btn-sm" onClick={session.resume}>
+                <Play className="size-4 fill-current" aria-hidden /> Reprendre
+              </button>
+            </div>
+          )}
+          {info.open ? (
+            // Le temps et le montant dû, téléphone compris, jusqu'à ce qu'on les ferme.
+            <div className="sticky top-16 z-10 flex items-center justify-between gap-x-2 border-b border-line bg-brand-50 px-4 py-1 sm:px-6">
+              <LearnerAccount
+                layout="bar"
+                billing={outline.billing}
+                seconds={session.totalSeconds}
+                finalSeconds={outline.state.finalSeconds}
+              />
+              <div className="-mr-2 flex shrink-0 items-center sm:-mr-3">
+                <TimingButton
+                  path={ownTimingPath(slug)}
+                  title={outline.course.title}
+                  className="btn btn-ghost btn-sm max-sm:!px-2"
+                  compact
+                />
+                <CloseInfoButton info={info} />
+              </div>
+            </div>
+          ) : (
+            <div className="sticky top-16 z-10 h-0">
+              <OpenInfoTab info={info} />
+            </div>
+          )}
           {current ? (
             <Lesson
               key={current.id}
@@ -486,10 +559,14 @@ export function LearnPage() {
         </main>
       </div>
 
+      {notes && <NotesPanel slug={slug} onClose={() => setNotes(false)} />}
+
       {celebrate && (
         <Celebration
           code={outline.state.certificateCode}
           slug={slug}
+          seconds={outline.state.finalSeconds}
+          lateAr={outline.billing.lateAr}
           onClose={() => setCelebrate(false)}
         />
       )}

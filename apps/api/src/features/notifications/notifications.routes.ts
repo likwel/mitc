@@ -1,5 +1,5 @@
+import { notificationReadSchema } from '@formeo/shared';
 import { Router } from 'express';
-import { z } from 'zod';
 import { parse } from '../../lib/validate.js';
 import { requireUser } from '../../middleware/auth.js';
 import { listNotifications, markRead } from './notifications.service.js';
@@ -12,8 +12,8 @@ export function notificationsRouter() {
   });
 
   router.post('/read', async (req, res) => {
-    const { upToId } = parse(z.object({ upToId: z.number().int().positive() }), req.body);
-    res.json(await markRead(requireUser(res).id, upToId));
+    const seen = parse(notificationReadSchema, req.body);
+    res.json(await markRead(requireUser(res).id, seen));
   });
 
   return router;

@@ -7,9 +7,10 @@ import {
 } from '@formeo/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Plus, Trash2 } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
-import { Markdown } from '../../components/Markdown';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Link, useBlocker, useNavigate, useParams } from 'react-router';
+import { useConfirm } from '../../components/ConfirmDialog';
+import { MarkdownEditor } from '../../components/MarkdownEditor';
 import { useToast } from '../../components/Toast';
 import { Alert, ErrorState, Field, Spinner } from '../../components/ui';
 import { api, ApiError } from '../../lib/api';
@@ -174,17 +175,40 @@ function LessonForm({
       : [newQuestion()],
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [preview, setPreview] = useState(false);
-  const set = (patch: Partial<typeof values>) => setValues({ ...values, ...patch });
+  const set = (patch: Partial<typeof values>) => setValues((current) => ({ ...current, ...patch }));
+  /** Ce qui était enregistré à l'ouverture, pour ne rien perdre par mégarde. */
+  const content = JSON.stringify([values, questions]);
+  const [initial] = useState(content);
+  const saved = useRef(false);
+  const dirty = content !== initial;
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      if (!saved.current) event.preventDefault();
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
+  const blocker = useBlocker(() => dirty && !saved.current);
+  const confirm = useConfirm();
+  useEffect(() => {
+    if (blocker.state !== 'blocked') return;
+    void confirm({
+      title: 'Quitter sans enregistrer ?',
+      message: 'Vos modifications de la leçon seront perdues.',
+      confirmLabel: 'Quitter',
+    }).then((leave) => (leave ? blocker.proceed() : blocker.reset()));
+  }, [blocker.state]);
 
   const save = useMutation({
     mutationFn: (body: unknown) =>
       lesson
         ? api<StudioLesson>(`/studio/lessons/${lesson.id}`, { method: 'PUT', body })
         : api<StudioLesson>(`/studio/modules/${moduleId}/lessons`, { method: 'POST', body }),
-    onSuccess: async (saved) => {
+    onSuccess: async (lesson) => {
+      saved.current = true;
       notify('Leçon enregistrée.');
-      client.setQueryData(['studio', 'lesson', String(saved.id)], saved);
+      client.setQueryData(['studio', 'lesson', String(lesson.id)], lesson);
       await Promise.all([
         client.invalidateQueries({ queryKey: ['studio', 'course', courseId] }),
         invalidateContent(client),
@@ -294,35 +318,21 @@ function LessonForm({
             </Field>
           </div>
         )}
-        <div className="space-y-2 sm:col-span-2">
+        <div className="sm:col-span-2">
           <Field
             label={values.type === 'QUIZ' ? 'Consignes' : 'Contenu'}
             error={shown.content}
-            hint="Format Markdown."
+            hint="Format Markdown : les boutons mettent en forme la sélection."
           >
             {(p) => (
-              <textarea
+              <MarkdownEditor
                 {...p}
-                className="input font-mono text-sm"
-                rows={values.type === 'READING' ? 14 : 5}
+                rows={values.type === 'READING' ? 18 : 6}
                 value={values.content}
-                onChange={(e) => set({ content: e.target.value })}
+                onChange={(content) => set({ content })}
               />
             )}
           </Field>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            aria-expanded={preview}
-            onClick={() => setPreview(!preview)}
-          >
-            {preview ? 'Masquer l’aperçu' : 'Voir l’aperçu'}
-          </button>
-          {preview && (
-            <div className="rounded-md border border-line p-4">
-              <Markdown>{values.content}</Markdown>
-            </div>
-          )}
         </div>
       </div>
 
@@ -357,7 +367,7 @@ export function StudioLessonPage() {
   if (lessonId && query.isError) return <ErrorState error={query.error} />;
 
   return (
-    <div className="container-page max-w-4xl py-8">
+    <div className="container-page max-w-6xl py-8">
       <Link
         to={`/studio/${courseId}`}
         className="inline-flex items-center gap-1 font-semibold text-brand-600 hover:underline"

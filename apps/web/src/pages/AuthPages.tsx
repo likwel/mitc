@@ -16,7 +16,7 @@ import { CircuitBackground } from '../components/CircuitBackground';
 import { LogoMark } from '../components/Logo';
 import { Alert, Field } from '../components/ui';
 import { ApiError } from '../lib/api';
-import { safeRedirect } from '../lib/format';
+import { homePath, safeRedirect } from '../lib/format';
 import { useMe, useSession, useTitle } from '../lib/hooks';
 
 interface FieldSpec {
@@ -75,18 +75,23 @@ function AuthForm({ mode }: { mode: 'login' | 'register' }) {
   const me = useMe();
   const session = useSession();
   const [params] = useSearchParams();
-  const redirect = safeRedirect(params.get('redirect'));
   // Une invitation indique l'adresse à utiliser.
   const [values, setValues] = useState({
     name: '',
     email: params.get('email') ?? '',
     password: '',
   });
+  /** Venu d'une invitation : seul un compte à l'adresse invitée l'ouvrira. */
+  const invited =
+    !!params.get('email') && (params.get('redirect') ?? '').startsWith('/invitations/');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [reveal, setReveal] = useState(false);
   const mutation = isLogin ? session.login : session.register;
 
-  if (me.data) return <Navigate to={redirect} replace />;
+  if (me.data) {
+    const redirect = safeRedirect(params.get('redirect'), homePath(me.data.role));
+    return <Navigate to={redirect} replace />;
+  }
 
   const fields: FieldSpec[] = isLogin
     ? [
@@ -171,7 +176,11 @@ function AuthForm({ mode }: { mode: 'login' | 'register' }) {
               <div key={field.name}>
                 <Field
                   label={field.label}
-                  hint={field.hint}
+                  hint={
+                    invited && field.name === 'email'
+                      ? 'Adresse invitée : le dossier partagé ne s’ouvre qu’avec elle.'
+                      : field.hint
+                  }
                   error={errors[field.name] ?? serverFields[field.name]}
                 >
                   {(props) => (
@@ -185,6 +194,7 @@ function AuthForm({ mode }: { mode: 'login' | 'register' }) {
                         className={`input !pl-11 ${field.type === 'password' ? '!pr-12' : ''}`}
                         type={field.type === 'password' && reveal ? 'text' : field.type}
                         autoComplete={field.autoComplete}
+                        readOnly={invited && field.name === 'email'}
                         value={values[field.name]}
                         onChange={(e) => setValues({ ...values, [field.name]: e.target.value })}
                       />

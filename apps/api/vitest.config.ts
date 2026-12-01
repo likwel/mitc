@@ -17,6 +17,7 @@ export default defineConfig({
       JWT_SECRET: 'secret-de-test-uniquement-0123456789abcdef',
       // Aucun test n'envoie d'e-mail réel, quel que soit le fichier .env.
       SMTP_URL: '',
+      SMTP_HOST: '',
     },
   },
 });

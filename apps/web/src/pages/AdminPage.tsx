@@ -2,6 +2,7 @@ import { ROLE_LABELS, ROLES, type AdminUser, type Role } from '@formeo/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Search } from 'lucide-react';
 import { useState } from 'react';
+import { ProfileButton } from '../components/Profile';
 import { useToast } from '../components/Toast';
 import { ScrollRow } from '../components/ScrollRow';
 import { SearchSelect } from '../components/SearchSelect';
@@ -102,10 +103,12 @@ export function AdminPage() {
                 <tr key={user.id} className="transition-colors hover:bg-brand-50/60">
                   <td className="px-5 py-3">
                     <span className="flex items-center gap-3">
-                      <Avatar name={user.name} />
+                      <Avatar name={user.name} src={user.avatarUrl} />
                       <span>
                         <strong className="block">
-                          {user.name}
+                          <ProfileButton userId={user.id} name={user.name}>
+                            {user.name}
+                          </ProfileButton>
                           {user.id === me.data?.id && <span className="chip ml-2 !py-0">Vous</span>}
                         </strong>
                         <span className="text-sm text-muted">{user.email}</span>

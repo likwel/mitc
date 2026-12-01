@@ -1,27 +1,37 @@
 import {
+  BOARD_ERRORS,
+  boardOpSchema,
   callDecisionSchema,
+  chatSchema,
   cursorSchema,
   frameSchema,
+  mediaSchema,
+  permissionSchema,
+  positionSchema,
   quizChangeSchema,
   quizSubmitSchema,
   signalSchema,
+  ticketSchema,
+  typingSchema,
   viewSchema,
 } from '@formeo/shared';
 import { Router, type Request, type Response } from 'express';
 import { db } from '../../db.js';
-import { conflict, forbidden, HttpError, notFound } from '../../lib/errors.js';
+import { conflict, forbidden, HttpError } from '../../lib/errors.js';
 import { parse, parseId } from '../../lib/validate.js';
 import { requireUser } from '../../middleware/auth.js';
 import { completeLesson, submitQuiz } from '../learning/learning.service.js';
+import { enrollmentState } from '../learning/progress.js';
 import { stateOf } from '../study/study.service.js';
 import {
-  classroomHasLesson,
   classroomLesson,
+  classroomLessonTitle,
   classroomOutline,
   findCall,
-  ring,
 } from './calls.service.js';
+import { resumePosition, savePosition } from './position.service.js';
 import * as rooms from './rooms.js';
+import { issueTicket } from './socket.js';
 
 /** La personne et la formation de l'appel désigné par l'adresse. */
 async function callOf(req: Request, res: Response) {
@@ -53,7 +63,7 @@ async function controlling(req: Request, res: Response) {
 async function ownProgress(req: Request, res: Response) {
   const call = await callOf(req, res);
   if (call.info.role !== 'LEARNER') {
-    throw forbidden('Seul l’apprenant peut valider un test ou terminer une leçon.');
+    throw forbidden('Seul l’apprenant peut valider un test.');
   }
   const { courseId, user } = call;
   if (rooms.isMember(courseId, user.id) && !rooms.canControl(courseId, user.id)) throw noControl();
@@ -67,27 +77,18 @@ export function callsRouter() {
     res.json((await callOf(req, res)).info);
   });
 
-  router.get('/:id/events', async (req, res) => {
-    // Entrer dans le salon prévient l'autre : refusé depuis un autre site.
-    const site = req.get('sec-fetch-site');
-    if (site === 'cross-site' || site === 'same-site') {
-      throw new HttpError(403, 'cross_site', 'Requête refusée : origine non autorisée.');
-    }
-    const { user, enrollmentId, courseId, peerId, info } = await callOf(req, res);
-    if (!rooms.isMember(courseId, peerId)) await ring(user.id, peerId, enrollmentId);
-    if (res.destroyed) return;
-    const leave = rooms.join(
-      courseId,
-      { userId: user.id, name: user.name, role: info.role },
-      rooms.openStream(res),
-    );
-    res.on('close', leave);
+  /** Droit d'entrée du canal en direct (voir socket.ts). */
+  router.post('/:id/ticket', async (req, res) => {
+    const { user, enrollmentId } = await callOf(req, res);
+    const { session } = parse(ticketSchema, req.body ?? {});
+    res.json({ ticket: issueTicket(user.id, enrollmentId, session) });
   });
 
   router.post('/:id/signal', async (req, res) => {
     const { user, courseId } = await inRoom(req, res);
     const { to, message } = parse(signalSchema, req.body);
-    const delivered = to !== user.id && rooms.isMember(courseId, to);
+    // Une personne coupée n'est pas joignable : l'expéditeur réessaiera.
+    const delivered = to !== user.id && rooms.isPresent(courseId, to);
     if (delivered) rooms.broadcast(courseId, 'signal', { from: user.id, message }, [to]);
     res.json({ delivered });
   });
@@ -106,6 +107,20 @@ export function callsRouter() {
   router.get('/:id/lessons/:lessonId', async (req, res) => {
     const { courseId } = await callOf(req, res);
     res.json(await classroomLesson(courseId, parseId(req.params.lessonId)));
+  });
+
+  // ---------- reprise là où l'on en était ----------
+  router.get('/:id/position', async (req, res) => {
+    const { user, enrollmentId, learnerId } = await callOf(req, res);
+    res.json(await resumePosition(enrollmentId, user.id, learnerId));
+  });
+
+  router.put('/:id/position', async (req, res) => {
+    const { user, enrollmentId, courseId } = await callOf(req, res);
+    const position = parse(positionSchema, req.body);
+    await classroomLessonTitle(courseId, position.lessonId);
+    await savePosition(enrollmentId, user.id, position);
+    res.status(204).end();
   });
 
   // ---------- page partagée ----------
@@ -130,9 +145,7 @@ export function callsRouter() {
   router.post('/:id/quiz', async (req, res) => {
     const { courseId } = await controlling(req, res);
     const change = parse(quizChangeSchema, req.body);
-    if (!(await classroomHasLesson(courseId, change.lessonId))) {
-      throw notFound('Leçon introuvable.');
-    }
+    await classroomLessonTitle(courseId, change.lessonId);
     rooms.changeQuiz(courseId, change);
     res.status(204).end();
   });
@@ -151,18 +164,64 @@ export function callsRouter() {
     res.json({ ...result, state });
   });
 
+  /**
+   * « Terminer » : l'apprenant pour lui-même ; le formateur pour les apprenants présents dans la
+   * salle, ou, hors de la salle, pour celui de la séance.
+   */
   router.post('/:id/lessons/:lessonId/complete', async (req, res) => {
-    const { user, courseId, info } = await ownProgress(req, res);
+    const own = (await callOf(req, res)).info.role === 'LEARNER';
+    const call = own ? await ownProgress(req, res) : await callOf(req, res);
+    const { user, courseId, info, learnerId } = call;
     const lessonId = parseId(req.params.lessonId);
-    const state = await completeLesson(info.courseSlug, lessonId, user.id);
+    const present = rooms.isMember(courseId, user.id) ? rooms.learnersIn(courseId) : [];
+    const learners = own ? [user.id] : present.length ? present : [learnerId];
+    for (const id of learners) await completeLesson(info.courseSlug, lessonId, id);
     if (rooms.isMember(courseId, user.id)) rooms.broadcast(courseId, 'progress');
-    res.json(state);
+    // La réponse décrit toujours l'apprenant de cette séance.
+    res.json((await enrollmentState(db, learnerId, courseId))!.state);
+  });
+
+  // ---------- ardoise : la changer demande la main, comme agir sur la page ----------
+  /** L'état complet, pour un écran qui s'est écarté des autres. */
+  router.get('/:id/board', async (req, res) => {
+    const { courseId } = await inRoom(req, res);
+    res.json(rooms.boardOf(courseId));
+  });
+
+  router.post('/:id/board', async (req, res) => {
+    const { user, courseId } = await controlling(req, res);
+    const outcome = rooms.changeBoard(courseId, user.id, parse(boardOpSchema, req.body));
+    if (outcome !== 'ok') throw conflict(BOARD_ERRORS[outcome], `board_${outcome}`);
+    res.status(204).end();
+  });
+
+  router.post('/:id/media', async (req, res) => {
+    const { user, courseId } = await inRoom(req, res);
+    rooms.setMedia(courseId, user.id, parse(mediaSchema, req.body));
+    res.status(204).end();
+  });
+
+  /** Discussion en direct : gardée en mémoire le temps de la séance, jamais enregistrée. */
+  router.post('/:id/chat', async (req, res) => {
+    const { user, courseId } = await inRoom(req, res);
+    rooms.chat(courseId, user.id, parse(chatSchema, req.body).text);
+    res.status(204).end();
+  });
+
+  router.post('/:id/typing', async (req, res) => {
+    const { user, courseId } = await inRoom(req, res);
+    rooms.setTyping(courseId, user.id, parse(typingSchema, req.body).typing);
+    res.status(204).end();
   });
 
   // ---------- droit d'agir sur la page ----------
   router.post('/:id/permission', async (req, res) => {
     const { user, courseId } = await inRoom(req, res);
-    rooms.requestControl(courseId, user.id);
+    const { lessonId } = parse(permissionSchema, req.body ?? {});
+    const wants = lessonId
+      ? { lessonId, title: await classroomLessonTitle(courseId, lessonId) }
+      : null;
+    rooms.requestControl(courseId, user.id, wants);
     res.status(204).end();
   });
 

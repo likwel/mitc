@@ -1,6 +1,6 @@
 import type { NotificationItem } from '@formeo/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Bell, BellRing, Video } from 'lucide-react';
+import { Bell, BellRing, CheckCheck, Video } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../lib/api';
@@ -23,8 +23,13 @@ function Item({
   return (
     <li className={`rounded-xl p-3 ${item.read ? '' : 'bg-brand-50'}`}>
       <p className="font-semibold">{notificationText(item)}</p>
-      <p className="mt-0.5 text-sm text-muted">
+      <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-sm text-muted">
         {formatDate(item.createdAt)} à {formatTime(item.createdAt)}
+        {item.read && (
+          <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+            <CheckCheck className="size-4" aria-hidden /> Vu
+          </span>
+        )}
       </p>
       <div className="mt-2 flex flex-wrap items-center gap-2">
         {item.type === 'SESSION_STARTED' &&

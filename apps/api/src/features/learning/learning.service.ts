@@ -11,9 +11,16 @@ import {
 } from '@formeo/shared';
 import { db, type Tx } from '../../db.js';
 import { conflict, forbidden, HttpError, notFound } from '../../lib/errors.js';
-import { courseCardInclude, toCourseCard, toModuleOutlines } from '../catalog/course-card.js';
+import {
+  courseCardInclude,
+  courseBilling,
+  publicModules,
+  toCourseCard,
+} from '../catalog/course-card.js';
 import { assertOpen } from '../catalog/visibility.js';
 import { normalize } from '../../lib/text.js';
+import { billingInclude } from '../payments/followed.js';
+import { totalSeconds } from '../study/session.js';
 import { enrollmentState, lockEnrollment, stateFrom, syncCompletion } from './progress.js';
 
 /** Tout ce que la personne suit, avec son avancement, du plus récent au plus ancien. */
@@ -23,9 +30,12 @@ async function allEnrollments(userId: number): Promise<MyEnrollment[]> {
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     include: {
       course: { include: courseCardInclude },
-      progress: { select: { lessonId: true } },
+      ...billingInclude,
+      // Toutes les séances : le temps écoulé les additionne.
+      studySessions: true,
     },
   });
+  const now = new Date();
   return enrollments.map((enrollment) => {
     const lessons = enrollment.course.modules.flatMap((module) => module.lessons);
     const state = stateFrom(
@@ -39,6 +49,8 @@ async function allEnrollments(userId: number): Promise<MyEnrollment[]> {
       enrolledAt: enrollment.createdAt.toISOString(),
       suspended: !!enrollment.course.suspendedAt && enrollment.course.instructorId !== userId,
       nextLessonTitle: lessons.find((l) => l.id === state.nextLessonId)?.title ?? null,
+      totalSeconds: totalSeconds(enrollment.studySessions, now),
+      billing: courseBilling(enrollment.course, enrollment),
     };
   });
 }
@@ -117,11 +129,18 @@ export async function learnOutline(slug: string, userId: number): Promise<LearnO
       certificateEnabled: course.certificateEnabled,
     },
     enrollmentId: enrollment.id,
-    modules: toModuleOutlines(course).map((module) => ({
+    modules: publicModules(course).map((module) => ({
       ...module,
       lessons: module.lessons.map((lesson) => ({ ...lesson, completed: done.has(lesson.id) })),
     })),
     state: enrollment.state,
+    billing: courseBilling(
+      course,
+      await db.enrollment.findUniqueOrThrow({
+        where: { id: enrollment.id },
+        include: billingInclude,
+      }),
+    ),
   };
 }
 

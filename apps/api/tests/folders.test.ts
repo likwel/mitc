@@ -35,6 +35,31 @@ async function scenario() {
 
 const titles = (body: { courses: { title: string }[] }) => body.courses.map((c) => c.title);
 
+describe('parcours d’une personne invitée sans compte', () => {
+  it('demande de s’inscrire, puis ouvre le dossier et permet de suivre ses formations', async () => {
+    const { courses, folderId, invite } = await scenario();
+    const created = await invite('nouveau@test.local');
+    const visitor = request.agent(app);
+    // Sans compte : l'invitation se lit, mais ni le dossier ni les formations ne s'ouvrent.
+    const preview = await visitor.get(created.api).expect(200);
+    expect(preview.body).toMatchObject({ email: 'nouveau@test.local', status: 'PENDING' });
+    await visitor.post(`${created.api}/accept`).expect(401);
+    await visitor.get(`/api/folders/${folderId}`).expect(401);
+
+    await visitor
+      .post('/api/auth/register')
+      .send({ name: 'Nouveau', email: 'nouveau@test.local', password: 'motdepasse1' })
+      .expect(201);
+    // Inscrit, mais pas encore accepté : le dossier reste fermé.
+    await visitor.get(`/api/folders/${folderId}`).expect(404);
+    await visitor.post(`${created.api}/accept`).expect(200);
+    const folder = (await visitor.get(`/api/folders/${folderId}`).expect(200)).body;
+    expect(folder.courses).toHaveLength(2);
+    await visitor.post(`/api/courses/${courses[0]!.slug}/enroll`).expect(201);
+    await visitor.get(`/api/learn/${courses[0]!.slug}`).expect(200);
+  });
+});
+
 describe('dossiers de favoris', () => {
   it('range des formations, dans des dossiers privés et sans doublon', async () => {
     const { owner, courses, url } = await scenario();
@@ -66,7 +91,7 @@ describe('dossiers de favoris', () => {
   it('ouvre à la personne invitée les seules formations du dossier, en lecture', async () => {
     const { owner, courses, url, folderId, invite } = await scenario();
     const created = await invite('Invitee@Test.local');
-    expect(created.emailSent).toBe(false);
+    expect(created.emailStatus).toBe('NOT_CONFIGURED');
     expect(created.folder.invitations).toMatchObject([
       { email: 'invitee@test.local', status: 'PENDING' },
     ]);
@@ -163,7 +188,9 @@ describe('dossiers de favoris', () => {
 
     setMailTransport(async (mail) => void sent.push(mail));
     const created = await invite('invitee@test.local');
-    expect(created.emailSent).toBe(true);
+    expect(created).toMatchObject({ emailStatus: 'SENT', localLink: true });
+    expect(sent[0]!.text).toMatch(/Pas encore inscrit/);
+    expect(sent[0]!.html).toContain(`href="http://localhost:5180${created.link}"`);
     expect(sent).toHaveLength(1);
     expect(sent[0]!.to).toBe('invitee@test.local');
     expect(sent[0]!.subject).not.toContain('\n');
@@ -173,6 +200,6 @@ describe('dossiers de favoris', () => {
     setMailTransport(async () => {
       throw new Error('connexion refusée');
     });
-    expect((await invite('second@test.local')).emailSent).toBe(false);
+    expect((await invite('second@test.local')).emailStatus).toBe('FAILED');
   });
 });

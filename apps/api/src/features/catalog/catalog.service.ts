@@ -10,10 +10,19 @@ import type {
 import { db, type Tx } from '../../db.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { forbidden, notFound } from '../../lib/errors.js';
+import { avatarUrl } from '../../lib/avatar.js';
 import { normalize } from '../../lib/text.js';
 import { enrollmentState } from '../learning/progress.js';
-import { courseCardInclude, coursePrice, toCourseCard, toModuleOutlines } from './course-card.js';
-import { hourlyAverage } from './pricing.js';
+import { billingInclude } from '../payments/followed.js';
+import { totalSeconds } from '../study/session.js';
+import {
+  courseCardInclude,
+  courseBilling,
+  publicModules,
+  publicPrice,
+  toCourseCard,
+} from './course-card.js';
+import { estimatedHourly, hourlyAverage } from './pricing.js';
 import { assertOpen, listed } from './visibility.js';
 
 export async function listCategories(): Promise<Category[]> {
@@ -135,16 +144,17 @@ const toReview = (review: {
   rating: number;
   comment: string;
   updatedAt: Date;
-  user: { name: string };
+  user: { name: string; avatarKey: string | null };
 }): Review => ({
   id: review.id,
   userName: review.user.name,
+  userAvatarUrl: avatarUrl(review.user.avatarKey),
   rating: review.rating,
   comment: review.comment,
   updatedAt: review.updatedAt.toISOString(),
 });
 
-const reviewInclude = { user: { select: { name: true } } } as const;
+const reviewInclude = { user: { select: { name: true, avatarKey: true } } } as const;
 
 export async function getCourse(slug: string, user: User | null): Promise<CourseDetail> {
   const course = await db.course.findUnique({
@@ -156,6 +166,7 @@ export async function getCourse(slug: string, user: User | null): Promise<Course
           name: true,
           headline: true,
           hourlyRateAr: true,
+          avatarKey: true,
           _count: { select: { courses: { where: listed } } },
         },
       },
@@ -164,10 +175,15 @@ export async function getCourse(slug: string, user: User | null): Promise<Course
   if (!course || course.deletedAt) throw notFound('Formation introuvable.');
 
   const canEdit = !!user && (user.role === 'ADMIN' || course.instructorId === user.id);
-  const enrollment = user ? await enrollmentState(db, user.id, course.id) : null;
+  const enrollment =
+    user?.role === 'STUDENT' ? await enrollmentState(db, user.id, course.id) : null;
   // Un brouillon (ou un cours retiré) reste visible de son auteur et des inscrits.
   const hidden = !course.published || !!course.suspendedAt;
   if (hidden && !canEdit && !enrollment) throw notFound('Formation introuvable.');
+
+  const sessions = enrollment
+    ? await db.studySession.findMany({ where: { enrollmentId: enrollment.id } })
+    : null;
 
   const [reviews, mine] = await Promise.all([
     db.review.findMany({
@@ -186,7 +202,19 @@ export async function getCourse(slug: string, user: User | null): Promise<Course
 
   return {
     ...toCourseCard(course),
-    price: coursePrice(course),
+    price: publicPrice(course),
+    hourlyPriceShown: course.showPriceInLists,
+    estimatedHourly: estimatedHourly(course.modules, course.instructor.hourlyRateAr),
+    billing: enrollment
+      ? courseBilling(
+          course,
+          await db.enrollment.findUniqueOrThrow({
+            where: { id: enrollment.id },
+            include: billingInclude,
+          }),
+        )
+      : null,
+    studySeconds: sessions ? totalSeconds(sessions, new Date()) : null,
     description: course.description,
     language: course.language,
     outcomes: course.outcomes,
@@ -196,11 +224,13 @@ export async function getCourse(slug: string, user: User | null): Promise<Course
     published: course.published,
     updatedAt: course.updatedAt.toISOString(),
     instructor: {
+      id: course.instructorId,
       name: course.instructor.name,
       headline: course.instructor.headline,
       courseCount: course.instructor._count.courses,
+      avatarUrl: avatarUrl(course.instructor.avatarKey),
     },
-    modules: toModuleOutlines(course),
+    modules: publicModules(course),
     reviews: reviews.map(toReview),
     enrollment: enrollment?.state ?? null,
     myReview: mine ? toReview(mine) : null,

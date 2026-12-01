@@ -50,10 +50,20 @@ export async function listNotifications(userId: number): Promise<NotificationLis
   };
 }
 
-/** Marque comme lues les notifications déjà affichées, pas celles arrivées entre-temps. */
-export async function markRead(userId: number, upToId: number) {
+/**
+ * Marque comme vues les notifications déjà affichées (pas celles arrivées entre-temps), ou toutes
+ * celles d'une inscription dont on a ouvert la salle de cours.
+ */
+export async function markRead(
+  userId: number,
+  seen: { upToId: number } | { enrollmentId: number },
+) {
   await db.notification.updateMany({
-    where: { userId, readAt: null, id: { lte: upToId } },
+    where: {
+      userId,
+      readAt: null,
+      ...('upToId' in seen ? { id: { lte: seen.upToId } } : { enrollmentId: seen.enrollmentId }),
+    },
     data: { readAt: new Date() },
   });
   return listNotifications(userId);

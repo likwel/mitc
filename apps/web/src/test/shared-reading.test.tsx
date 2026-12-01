@@ -16,6 +16,7 @@ describe('prix dans la liste des formations', () => {
     subtitle: 'Interroger',
     level: 'EXPERT' as const,
     category: { slug: 'data-analyst', name: 'Data Analyst' },
+    instructorAvatarUrl: null,
     instructorName: 'Prof',
     ratingAvg: 0,
     ratingCount: 0,

@@ -1,4 +1,5 @@
 import {
+  LEARNERS_ONLY_MESSAGE,
   LESSON_TYPE_LABELS,
   LEVEL_LABELS,
   type CourseDetail,
@@ -29,9 +30,13 @@ import { CourseCover } from '../components/CourseCover';
 import { CoursePrice } from '../components/CoursePrice';
 import { DownloadPdf } from '../components/DownloadPdf';
 import { FavoriteButton } from '../components/FavoriteButton';
+import { LearnerAccount } from '../components/LearnerAccount';
 import { LevelBadge } from '../components/LevelBadge';
+import { ProfileButton } from '../components/Profile';
 import { Markdown } from '../components/Markdown';
+import { ownPaymentsPath, PaymentsButton } from '../components/PaymentsDialog';
 import { Reveal } from '../components/motion';
+import { ownTimingPath, TimingButton } from '../components/TimingDetails';
 import { useToast } from '../components/Toast';
 import { Alert, Avatar, ErrorState, ProgressRing, Rating, Spinner, Stars } from '../components/ui';
 import { api } from '../lib/api';
@@ -93,6 +98,9 @@ function EnrollAction({ course }: { course: CourseDetail }) {
       </Link>
     );
   }
+  if (me.data && me.data.role !== 'STUDENT') {
+    return <p className="rounded-xl bg-brand-50 p-4 text-sm">{LEARNERS_ONLY_MESSAGE}</p>;
+  }
   if (!course.published) return null;
   if (!me.data) {
     return (
@@ -134,9 +142,6 @@ function EnrollCard({ course }: { course: CourseDetail }) {
       : []),
     { icon: BarChart3, text: `Niveau ${LEVEL_LABELS[course.level].toLowerCase()}` },
     { icon: Globe, text: course.language },
-    ...(course.certificateEnabled
-      ? [{ icon: Award, text: 'Certificat à la fin de la formation' }]
-      : []),
   ];
   return (
     <div className="card group overflow-hidden shadow-lift">
@@ -159,8 +164,27 @@ function EnrollCard({ course }: { course: CourseDetail }) {
             </p>
           </div>
         )}
-        <CoursePrice price={course.price} modules={course.modules} />
+        <CoursePrice
+          price={course.price}
+          modules={course.modules}
+          showHourly={course.hourlyPriceShown}
+          perHour={course.estimatedHourly}
+        />
+        {course.billing && (
+          <LearnerAccount
+            billing={course.billing}
+            seconds={course.studySeconds ?? 0}
+            finalSeconds={enrollment?.finalSeconds}
+            className="rounded-xl border border-brand-200 p-3"
+          />
+        )}
         <EnrollAction course={course} />
+        {enrollment && !course.suspended && (
+          <div className="flex flex-wrap justify-center gap-1">
+            <TimingButton path={ownTimingPath(course.slug)} title={course.title} />
+            <PaymentsButton path={ownPaymentsPath(course.slug)} title={course.title} />
+          </div>
+        )}
         {course.published && !course.suspended && (
           <FavoriteButton course={course} withLabel className="w-full" />
         )}
@@ -296,12 +320,17 @@ function Syllabus({ course }: { course: CourseDetail }) {
                 <span className="block text-lg leading-snug font-bold">{module.title}</span>
                 <span className="text-sm text-muted">
                   {plural(module.lessons.length, 'leçon')} ·{' '}
-                  {formatDuration(module.lessons.reduce((t, l) => t + l.durationMinutes, 0))} ·{' '}
-                  <span className="font-semibold text-ink">
-                    {module.hourlyRateAr
-                      ? `${formatAr(module.hourlyRateAr)} / heure`
-                      : 'Tarif non défini'}
-                  </span>
+                  {formatDuration(module.lessons.reduce((t, l) => t + l.durationMinutes, 0))}
+                  {course.hourlyPriceShown && (
+                    <>
+                      {' · '}
+                      <span className="font-semibold text-ink">
+                        {module.hourlyRateAr
+                          ? `${formatAr(module.hourlyRateAr)} / heure`
+                          : 'Tarif non défini'}
+                      </span>
+                    </>
+                  )}
                 </span>
               </span>
               <ChevronDown
@@ -318,6 +347,16 @@ function Syllabus({ course }: { course: CourseDetail }) {
                     <li key={lesson.id} className="flex items-center gap-3 py-2.5">
                       <Icon className="size-5 shrink-0 text-brand-500" aria-hidden />
                       <span className="flex-1">{lesson.title}</span>
+                      {course.canEdit && (
+                        <Link
+                          to={`/studio/${course.id}/lecons/${lesson.id}`}
+                          className="icon-btn"
+                          aria-label={`Modifier la leçon ${lesson.title}`}
+                          title="Modifier la leçon"
+                        >
+                          <PenTool className="size-4" aria-hidden />
+                        </Link>
+                      )}
                       <span className="shrink-0 text-right text-sm text-muted">
                         <span className="block tabular-nums">
                           {formatRange(timeline[index]!.lessons[position]!)}
@@ -387,6 +426,7 @@ function MobileBar({
   target: RefObject<HTMLElement | null>;
 }) {
   const [visible, setVisible] = useState(false);
+  const role = useMe().data?.role;
   useEffect(() => {
     if (!target.current || typeof IntersectionObserver === 'undefined') return;
     const observer = new IntersectionObserver(([entry]) =>
@@ -395,7 +435,10 @@ function MobileBar({
     observer.observe(target.current);
     return () => observer.disconnect();
   }, [target]);
-  if (!visible || (!course.published && !course.enrollment)) return null;
+  // Rien à proposer à qui ne peut pas suivre de formation.
+  if (!visible || (!course.published && !course.enrollment) || (role && role !== 'STUDENT')) {
+    return null;
+  }
   return (
     <div className="no-print fixed inset-x-0 bottom-0 z-30 animate-fade-up border-t border-line bg-white/95 p-3 shadow-lift backdrop-blur lg:hidden">
       <EnrollAction course={course} />
@@ -408,6 +451,8 @@ export function CoursePage() {
   const query = useQuery({
     queryKey: ['course', slug],
     queryFn: () => api<CourseDetail>(`/courses/${encodeURIComponent(slug)}`),
+    // Au retour d'une leçon, le temps écoulé est relu.
+    refetchOnMount: 'always',
   });
   useTitle(query.data?.title);
   const card = useRef<HTMLElement>(null);
@@ -464,9 +509,16 @@ export function CoursePage() {
               </span>
             </div>
             <p className="flex items-center gap-3 [animation-delay:260ms]">
-              <Avatar name={course.instructor.name} className="size-10 ring-2 ring-white/40" />
+              <Avatar
+                name={course.instructor.name}
+                src={course.instructor.avatarUrl}
+                className="size-10 ring-2 ring-white/40"
+              />
               <span>
-                Formation proposée par <strong>{course.instructor.name}</strong>
+                Formation proposée par{' '}
+                <ProfileButton userId={course.instructor.id} name={course.instructor.name}>
+                  <strong>{course.instructor.name}</strong>
+                </ProfileButton>
               </span>
             </p>
           </div>
@@ -538,10 +590,18 @@ export function CoursePage() {
               </Reveal>
               <Reveal>
                 <div className="card flex items-center gap-4 p-5">
-                  <Avatar name={course.instructor.name} className="size-16 text-xl" />
+                  <Avatar
+                    name={course.instructor.name}
+                    src={course.instructor.avatarUrl}
+                    className="size-16 text-xl"
+                  />
                   <div>
                     <p className="eyebrow">Votre formateur</p>
-                    <p className="text-lg font-bold">{course.instructor.name}</p>
+                    <p className="text-lg font-bold">
+                      <ProfileButton userId={course.instructor.id} name={course.instructor.name}>
+                        {course.instructor.name}
+                      </ProfileButton>
+                    </p>
                     <p className="text-muted">
                       {course.instructor.headline && `${course.instructor.headline} · `}
                       {plural(course.instructor.courseCount, 'formation')}
@@ -574,7 +634,11 @@ export function CoursePage() {
                           <blockquote className="flex-1 break-words">{review.comment}</blockquote>
                         )}
                         <figcaption className="mt-auto flex items-center gap-2 text-sm text-muted">
-                          <Avatar name={review.userName} className="size-8 text-xs" />
+                          <Avatar
+                            name={review.userName}
+                            src={review.userAvatarUrl}
+                            className="size-8 text-xs"
+                          />
                           <span>
                             <strong className="block text-ink">{review.userName}</strong>
                             {formatDate(review.updatedAt)}

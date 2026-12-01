@@ -250,9 +250,8 @@ function InfoForm({ course }: { course: StudioCourse }) {
         </span>
       </label>
       <p id="certificate-hint" className="-mt-2 text-sm text-muted sm:col-span-2">
-        Coché, le certificat est annoncé sur la fiche et dans le lecteur, et remis à qui termine
-        toutes les leçons. Décoché, il n’y apparaît plus ; les certificats déjà délivrés restent
-        vérifiables par leur adresse.
+        Coché, le certificat est remis à qui termine toutes les leçons. Décoché, il n’y apparaît
+        plus ; les certificats déjà délivrés restent vérifiables par leur adresse.
       </p>
       <label className="flex cursor-pointer items-start gap-3 rounded-xl border-2 border-line p-4 transition-colors has-checked:border-brand-500 has-checked:bg-brand-50 sm:col-span-2">
         <input
@@ -262,11 +261,14 @@ function InfoForm({ course }: { course: StudioCourse }) {
           onChange={(e) => set({ showPriceInLists: e.target.checked })}
           aria-describedby="price-list-hint"
         />
-        <span className="block font-semibold">Afficher le prix dans les listes de formations</span>
+        <span className="block font-semibold">
+          Afficher le prix par heure (listes et fiche de la formation)
+        </span>
       </label>
       <p id="price-list-hint" className="-mt-2 text-sm text-muted sm:col-span-2">
-        Décoché par défaut : le prix n’apparaît que sur la fiche. Les tarifs se règlent module par
-        module dans l’onglet « Programme ».
+        Décoché par défaut : le prix par heure n’apparaît ni dans les listes ni en tête de la fiche,
+        qui le donne seulement sous le prix total estimatif, à la demande. Les tarifs se règlent
+        module par module dans l’onglet « Programme ».
       </p>
       <div className="sm:col-span-2">
         <button type="submit" className="btn btn-primary" disabled={action.isPending}>

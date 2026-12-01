@@ -3,10 +3,13 @@ import type {
   EntrySource,
   LessonType,
   Level,
+  MailStatus,
+  ModulePaymentStatus,
   NotificationType,
   PaymentMethod,
   Role,
   StatementStatus,
+  StepExit,
 } from './constants.js';
 import type { CursorState, ViewState } from './schemas.js';
 
@@ -25,6 +28,8 @@ export interface User {
   name: string;
   headline: string;
   role: Role;
+  /** Adresse de la photo de profil, ou null. */
+  avatarUrl: string | null;
 }
 
 export interface Category {
@@ -42,6 +47,7 @@ export interface CourseCard {
   level: Level;
   category: { slug: string; name: string };
   instructorName: string;
+  instructorAvatarUrl: string | null;
   ratingAvg: number;
   ratingCount: number;
   enrollmentCount: number;
@@ -92,6 +98,7 @@ export interface ModuleOutline {
 export interface Review {
   id: number;
   userName: string;
+  userAvatarUrl: string | null;
   rating: number;
   comment: string;
   updatedAt: string;
@@ -105,11 +112,127 @@ export interface EnrollmentState {
   certificateCode: string | null;
   /** Première leçon non terminée (ou la première leçon du cours). */
   nextLessonId: number | null;
+  /** Temps total figé au moment où la formation a été terminée, ou null avant la fin. */
+  finalSeconds: number | null;
+}
+
+/**
+ * Facturation d'une inscription : le temps réellement passé, module par module, au tarif du
+ * module. Il peut dépasser ou non l'estimation, faite sur la durée prévue.
+ */
+export interface Billing {
+  /** Durée prévue des leçons terminées : l'avancement. */
+  doneMinutes: number;
+  /** Durée prévue de la formation, et le prix estimé pour elle. */
+  totalMinutes: number;
+  totalAr: number | null;
+  /** Temps facturé : figé quand la formation est terminée. */
+  billedSeconds: number;
+  /** Montant de ce temps ; null si un module travaillé n'a aucun tarif. */
+  billedAr: number | null;
+  /** Règlements enregistrés pour cette inscription. */
+  paidAr: number;
+  /** Impayé à ce jour : le facturé que les règlements ne couvrent pas, module par module. */
+  lateAr: number | null;
+  completed: boolean;
+}
+
+/** Prévu, facturé et réglé d'un module pour un apprenant. */
+export interface ModuleBalance {
+  moduleId: number;
+  title: string;
+  estimatedMinutes: number;
+  /** Prix estimé ; null sans tarif. */
+  priceAr: number | null;
+  billedSeconds: number;
+  billedAr: number | null;
+  /** Règlements du module, plus sa part des règlements portant sur toute la formation. */
+  paidAr: number;
+  /** Ce qui peut encore être encaissé pour lui ; null quand rien ne le borne. */
+  payableAr: number | null;
+  /** Toutes ses leçons sont terminées : son écart avec l'estimation est définitif. */
+  finished: boolean;
+  status: ModulePaymentStatus;
+}
+
+export interface PaymentRecord {
+  id: number;
+  /** Null : toute la formation. */
+  moduleTitle: string | null;
+  amountAr: number;
+  method: PaymentMethod;
+  reference: string;
+  /** Jour du règlement (« 2026-12-01 »). */
+  paidOn: string;
+  recordedBy: string;
+  /** Renseigné quand l'enregistrement a été annulé : il ne compte plus. */
+  cancelledAt: string | null;
+}
+
+/** Compte d'une inscription : ce qui est dû, réglé, et le détail par module. */
+export interface PaymentAccount {
+  learnerName: string;
+  courseTitle: string;
+  billing: Billing;
+  modules: ModuleBalance[];
+  /** Réglé au-delà de ce que les modules peuvent recevoir : trop-perçu. */
+  creditAr: number;
+  /** Ce qui peut encore être encaissé pour la formation ; null quand rien ne le borne. */
+  payableAr: number | null;
+  records: PaymentRecord[];
+}
+
+/** Vue d'ensemble des règlements, pour un formateur ou un administrateur. */
+export interface PaymentDashboard {
+  totals: {
+    billedAr: number;
+    paidAr: number;
+    lateAr: number;
+    /** Payé d'avance ou en trop, au-delà de ce qui est facturé. */
+    advanceAr: number;
+    lateCount: number;
+    accountCount: number;
+    /** Inscriptions dont un module travaillé n'a pas de tarif. */
+    unpricedCount: number;
+  };
+  /** Les six derniers mois, du plus ancien au mois en cours (« 2026-12 »). */
+  months: { month: string; amountAr: number; count: number }[];
+  methods: { method: PaymentMethod; amountAr: number; count: number }[];
+  accounts: {
+    enrollmentId: number;
+    userId: number;
+    learnerName: string;
+    avatarUrl: string | null;
+    courseTitle: string;
+    billing: Billing;
+    lastPaidOn: string | null;
+  }[];
+  /** Les règlements les plus récents, annulés compris. */
+  records: (PaymentRecord & {
+    enrollmentId: number;
+    learnerName: string;
+    courseTitle: string;
+  })[];
+}
+
+/** Prix d'une heure déduit du total estimatif. */
+export interface EstimatedHourly {
+  rateAr: number;
+  /** Vrai quand les modules n'ont pas tous le même tarif : c'est alors une moyenne. */
+  average: boolean;
 }
 
 export interface CourseDetail extends CourseCard {
-  /** Toujours renseigné sur la fiche, que les listes affichent le prix ou non. */
+  /** Sur la fiche, le total estimatif reste connu même quand le prix par heure est masqué. */
   price: PriceSummary;
+  /** Faux : ni la fiche ni les listes ne donnent le prix par heure (réglage du créateur). */
+  hourlyPriceShown: boolean;
+  /** Affiché sous le total estimatif ; null quand ce total n'est pas défini. */
+  estimatedHourly: EstimatedHourly | null;
+  /** Pour un apprenant inscrit seulement. */
+  billing: Billing | null;
+  /** Temps écoulé sur la formation, pour un apprenant inscrit seulement. */
+  studySeconds: number | null;
   description: string;
   language: string;
   outcomes: string[];
@@ -118,7 +241,13 @@ export interface CourseDetail extends CourseCard {
   deliverable: string;
   published: boolean;
   updatedAt: string;
-  instructor: { name: string; headline: string; courseCount: number };
+  instructor: {
+    id: number;
+    name: string;
+    headline: string;
+    courseCount: number;
+    avatarUrl: string | null;
+  };
   modules: ModuleOutline[];
   reviews: Review[];
   enrollment: EnrollmentState | null;
@@ -137,6 +266,9 @@ export interface MyEnrollment {
   enrolledAt: string;
   suspended: boolean;
   nextLessonTitle: string | null;
+  /** Temps cumulé sur la formation, séance en cours comprise. */
+  totalSeconds: number;
+  billing: Billing;
 }
 
 /** Une page de « Mes formations », avec de quoi construire les filtres. */
@@ -197,8 +329,9 @@ export interface FolderDetail extends FolderSummary {
 export interface CreatedInvitation {
   folder: FolderDetail;
   link: string;
-  /** Faux si aucun serveur d'e-mail n'est configuré, ou si l'envoi a échoué. */
-  emailSent: boolean;
+  emailStatus: MailStatus;
+  /** Le lien de l'e-mail pointe vers cet ordinateur : un autre appareil ne l'ouvrira pas. */
+  localLink: boolean;
 }
 
 /** Ce que voit la personne qui ouvre le lien d'invitation. */
@@ -218,6 +351,7 @@ export interface LearnOutline {
     lessons: (LessonOutline & { completed: boolean })[];
   })[];
   state: EnrollmentState;
+  billing: Billing;
 }
 
 export interface QuizQuestion {
@@ -361,6 +495,39 @@ export interface StudyState {
   chapters: Record<string, number>;
 }
 
+/** Une étape chronométrée : le temps passé sur une leçon avant d'en changer ou de sortir. */
+export interface StudyStepItem {
+  id: number;
+  lessonTitle: string;
+  startedAt: string;
+  endedAt: string;
+  seconds: number;
+  /** Ce qui a clos l'étape, ou null tant qu'elle est en cours. */
+  exit: StepExit | null;
+}
+
+/** Temps cumulé sur une leçon, toutes ses étapes réunies. */
+export interface LessonTime {
+  /** Null si la leçon a été supprimée depuis. */
+  lessonId: number | null;
+  title: string;
+  moduleTitle: string | null;
+  seconds: number;
+}
+
+/** Le temps d'une inscription : total, final, détail par leçon et journal des étapes. */
+export interface StudyTiming {
+  totalSeconds: number;
+  finalSeconds: number | null;
+  completedAt: string | null;
+  lessons: LessonTime[];
+  /** Temps compté dans le total mais rattaché à aucune leçon (suivi antérieur). */
+  otherSeconds: number;
+  /** Étapes les plus récentes d'abord. */
+  steps: StudyStepItem[];
+  stepCount: number;
+}
+
 export interface NotificationItem {
   id: number;
   type: NotificationType;
@@ -384,12 +551,17 @@ export interface NotificationList {
 
 export interface Learner {
   enrollmentId: number;
+  userId: number;
   learnerName: string;
+  avatarUrl: string | null;
   courseTitle: string;
   courseSlug: string;
   percent: number;
   sessionStartedAt: string | null;
   totalSeconds: number;
+  /** Temps total figé à la fin de la formation, ou null si elle n'est pas terminée. */
+  finalSeconds: number | null;
+  billing: Billing;
   lastSeenAt: string | null;
   /** Seul le formateur du cours peut appeler l'apprenant. */
   canCall: boolean;
@@ -408,8 +580,10 @@ export interface IceServer {
 
 export interface CallInfo {
   enrollmentId: number;
+  courseId: number;
   courseTitle: string;
   courseSlug: string;
+  peerId: number;
   peerName: string;
   role: 'LEARNER' | 'INSTRUCTOR';
   iceServers: IceServer[];
@@ -423,8 +597,16 @@ export interface CallParticipant {
   role: CallRole;
   /** Peut faire défiler la page partagée et répondre au test. */
   control: boolean;
-  /** A demandé la main au formateur. */
+  avatarUrl: string | null;
+  /** Image visible (caméra ou écran partagé) et micro ouvert. */
+  video: boolean;
+  audio: boolean;
+  /** Connexion coupée : sa place est gardée le temps qu'elle revienne. */
+  away: boolean;
+  /** A levé la main. */
   requesting: boolean;
+  /** Leçon que la personne propose d'ouvrir, si sa demande en désigne une. */
+  wants: { lessonId: number; title: string } | null;
 }
 
 /** La salle de cours vue par l'une des personnes présentes. */
@@ -437,10 +619,30 @@ export interface RoomState {
   waiting: { userId: number; name: string }[];
 }
 
-/** Page partagée, avec son auteur et son rang : la plus récente l'emporte. */
+/** Message de la discussion en direct : relayé aux personnes présentes, jamais enregistré. */
+export interface ChatMessage {
+  /** Rang du message : croissant et jamais réutilisé. */
+  id: number;
+  from: number;
+  name: string;
+  role: CallRole;
+  text: string;
+  sentAt: string;
+}
+
+/**
+ * Page partagée, avec son auteur et son rang : la plus récente l'emporte. L'auteur 0 désigne la
+ * salle elle-même, qui ouvre la leçon proposée quand le formateur accepte une main levée.
+ */
 export type SharedView = ViewState & { from: number; seq: number };
 export type SharedCursor = CursorState & { from: number };
-export type PermissionOutcome = 'granted' | 'refused' | 'revoked';
+/** « seen » : à deux, le formateur a pris note de la main levée. */
+export type PermissionOutcome = 'granted' | 'refused' | 'revoked' | 'seen';
+
+export interface CourseNote {
+  content: string;
+  updatedAt: string | null;
+}
 
 /** Résultat d'un test montré aux participants d'une visioconférence. */
 export type SharedQuizResult = Omit<QuizResult, 'state'>;
@@ -460,6 +662,8 @@ export interface ClassroomOutline {
   completedAt: string | null;
   /** Donné à l'apprenant seulement, si la formation délivre un certificat. */
   certificateCode: string | null;
+  /** Temps facturé et montant dû par l'apprenant de cette salle. */
+  billing: Billing;
 }
 
 /** Leçon lue ensemble en visioconférence (sans les bonnes réponses). */
@@ -467,4 +671,41 @@ export interface ClassroomLesson extends LessonOutline {
   content: string;
   videoUrl: string | null;
   questions: QuizQuestion[];
+}
+
+/** Dernier endroit travaillé en salle de cours ; null avant la première fois. */
+export interface WorkPosition {
+  position: { lessonId: number; ratio: number } | null;
+}
+
+/** Quelqu'un écrit dans la discussion, ou a cessé. */
+export interface TypingNotice {
+  from: number;
+  name: string;
+  typing: boolean;
+}
+
+/** Une formation montrée sur le profil d'une personne. */
+export interface ProfileCourse {
+  slug: string;
+  title: string;
+  level: Level;
+  category: { slug: string; name: string };
+  lessonCount: number;
+  durationMinutes: number;
+  /** Elle l'enseigne, ou la suit. */
+  relation: 'teaches' | 'follows';
+  /** Avancement dans une formation suivie, pour elle-même, son formateur et les administrateurs. */
+  percent: number | null;
+}
+
+/** Ce qu'on peut voir d'une personne : jamais son adresse e-mail. */
+export interface PublicProfile {
+  id: number;
+  name: string;
+  headline: string;
+  role: Role;
+  avatarUrl: string | null;
+  memberSince: string;
+  courses: ProfileCourse[];
 }

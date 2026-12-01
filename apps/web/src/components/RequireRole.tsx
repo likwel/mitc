@@ -4,7 +4,13 @@ import { useMe } from '../lib/hooks';
 import { ErrorState, Spinner } from './ui';
 
 /** Confort d'affichage seulement : les droits sont vérifiés par l'API. */
-export function RequireRole({ roles }: { roles?: Role[] }) {
+export function RequireRole({
+  roles,
+  message = 'Vous n’avez pas accès à cette page.',
+}: {
+  roles?: Role[];
+  message?: string;
+}) {
   const me = useMe();
   const location = useLocation();
   if (me.isPending) return <Spinner />;
@@ -14,7 +20,7 @@ export function RequireRole({ roles }: { roles?: Role[] }) {
     return <Navigate to={`/connexion?redirect=${redirect}`} replace />;
   }
   if (roles && !roles.includes(me.data.role)) {
-    return <ErrorState error={new Error('Vous n’avez pas accès à cette page.')} />;
+    return <ErrorState error={new Error(message)} />;
   }
   return <Outlet />;
 }

@@ -75,6 +75,18 @@ describe('fin de leçon en salle de cours', () => {
     expect(button().textContent?.trim()).toBe('Suivant');
   });
 
+  it('laisse le formateur terminer la leçon comme l’apprenant', () => {
+    const next = vi.fn();
+    footer({ learner: false }, next);
+    expect(button().textContent?.trim()).toBe('Terminer et suivant');
+    fireEvent.click(button());
+    expect(next).toHaveBeenCalledOnce();
+    cleanup();
+    footer({ learner: false, hasNext: false });
+    expect(button().textContent?.trim()).toBe('Terminer la formation');
+    expect(button().disabled).toBe(false);
+  });
+
   it('exige le test réussi de l’apprenant, sans bloquer le formateur', () => {
     footer({ isQuiz: true, endsChapter: true });
     expect(button().disabled).toBe(true);
@@ -82,7 +94,11 @@ describe('fin de leçon en salle de cours', () => {
     cleanup();
     footer({ isQuiz: true, endsChapter: true, learner: false });
     expect(button().disabled).toBe(false);
-    expect(button().textContent?.trim()).toBe('Terminer le chapitre et suivant');
+    // Il passe à la suite sans valider le test.
+    expect(button().textContent?.trim()).toBe('Chapitre suivant');
+    cleanup();
+    footer({ isQuiz: true, hasNext: false, learner: false });
+    expect(button().disabled).toBe(true);
   });
 
   it('s’arrête à la dernière leçon', () => {

@@ -1,11 +1,12 @@
 import { Link } from 'react-router';
-import { useDomains } from '../lib/hooks';
+import { useDomains, useMe } from '../lib/hooks';
 import { Logo } from './Logo';
 
 const item = 'inline-block text-brand-200 transition-all hover:translate-x-1 hover:text-white';
 
 export function Footer() {
   const domains = useDomains();
+  const me = useMe();
   return (
     <footer className="no-print mt-24 bg-night text-white">
       <div className="container-page grid gap-10 py-14 sm:grid-cols-[2fr_1fr_1fr]">
@@ -36,11 +37,13 @@ export function Footer() {
                 Catalogue
               </Link>
             </li>
-            <li>
-              <Link to="/mes-formations" className={item}>
-                Mes formations
-              </Link>
-            </li>
+            {(!me.data || me.data.role === 'STUDENT') && (
+              <li>
+                <Link to="/mes-formations" className={item}>
+                  Mes formations
+                </Link>
+              </li>
+            )}
           </ul>
         </div>
       </div>

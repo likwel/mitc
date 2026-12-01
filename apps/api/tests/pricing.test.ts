@@ -27,7 +27,8 @@ const rate = (hourlyRateAr: number | null) => ({ title: 'Module', hourlyRateAr }
 
 describe('tarif par module', () => {
   it('applique le tarif du module, sinon celui du formateur', async () => {
-    const { teacher, course, second, detail } = await scenario();
+    const { teacher, course, studio, second, detail } = await scenario();
+    await teacher.agent.patch(studio).send({ showPriceInLists: true }).expect(200);
     // Aucun tarif nulle part : « Non défini ».
     expect((await detail()).price).toEqual({
       totalAr: null,
@@ -68,17 +69,36 @@ describe('tarif par module', () => {
     await other.agent.patch(`/api/studio/modules/${course.moduleId}`).send(rate(5000)).expect(404);
   });
 
-  it('masque le prix dans les listes tant que le créateur ne le demande pas', async () => {
+  it('masque le prix par heure, dans les listes et sur la fiche, par défaut', async () => {
     const { teacher, course, studio, detail, card } = await scenario();
     await teacher.agent.put('/api/timesheet/rate').send({ hourlyRateAr: 12_000 }).expect(200);
     expect((await card()).price).toBeNull();
-    expect((await detail()).price.totalAr).toBe(18_000);
+    const hidden = await detail();
+    expect(hidden.hourlyPriceShown).toBe(false);
+    // Seul le total estimatif reste : aucun tarif, même par module, ne quitte le serveur.
+    expect(hidden.price).toEqual({ totalAr: 18_000, hourlyMinAr: null, hourlyMaxAr: null });
+    const noRate = { ownRateAr: null, hourlyRateAr: null, priceAr: null };
+    for (const module of hidden.modules) expect(module).toMatchObject(noRate);
+    // Le créateur non plus ne le voit pas sur la fiche publique.
+    const asOwner = (await teacher.agent.get(`/api/courses/${course.slug}`)).body;
+    expect(asOwner.price.hourlyMinAr).toBeNull();
+    // Ni dans le lecteur, ni en salle de cours.
+    const reader = await signIn('STUDENT', 'lecteur@test.local');
+    await reader.agent.post(`/api/courses/${course.slug}/enroll`).expect(201);
+    const outline = (await reader.agent.get(`/api/learn/${course.slug}`).expect(200)).body;
+    expect(outline.modules[0]).toMatchObject(noRate);
+    const room = await teacher.agent.get(`/api/calls/${outline.enrollmentId}/course`).expect(200);
+    expect(room.body.modules[0]).toMatchObject(noRate);
     // Le studio le montre toujours à son propriétaire.
     const own = (await teacher.agent.get('/api/studio/courses')).body.items[0];
     expect(own).toMatchObject({ showPriceInLists: false, price: { totalAr: 18_000 } });
 
     await teacher.agent.patch(studio).send({ showPriceInLists: true }).expect(200);
     expect((await card()).price).toMatchObject({ hourlyMinAr: 12_000 });
+    const shown = await detail();
+    expect(shown.hourlyPriceShown).toBe(true);
+    expect(shown.price).toMatchObject({ hourlyMinAr: 12_000, hourlyMaxAr: 12_000 });
+    expect(shown.modules[0]).toMatchObject({ hourlyRateAr: 12_000 });
     const student = await signIn('STUDENT');
     await student.agent.post(`/api/courses/${course.slug}/enroll`).expect(201);
     const mine = (await student.agent.get('/api/me/enrollments')).body.items[0];
@@ -101,6 +121,154 @@ describe('tarif par module', () => {
 
     await teacher.agent.post('/api/studio/price-display').send({ show: false }).expect(204);
     expect(await db.course.count({ where: { showPriceInLists: true } })).toBe(0);
+  });
+});
+
+describe('facturation du temps passé', () => {
+  /** Module 1 : lecture de 55 min et quiz de 5 min ; module 2 : 30 min. */
+  async function followed() {
+    const base = await scenario();
+    const student = await signIn('STUDENT');
+    await student.agent.post(`/api/courses/${base.course.slug}/enroll`).expect(201);
+    const enrollmentId = (await db.enrollment.findFirstOrThrow()).id;
+    const detail = async () =>
+      (await student.agent.get(`/api/courses/${base.course.slug}`).expect(200)).body;
+    const learn = `/api/learn/${base.course.slug}`;
+    const complete = () =>
+      student.agent.post(`${learn}/lessons/${base.course.readingId}/complete`).expect(200);
+    /** Du temps déjà chronométré sur un module. */
+    const worked = (moduleId: number, seconds: number) =>
+      db.chapterTime.upsert({
+        where: { enrollmentId_moduleId: { enrollmentId, moduleId } },
+        create: { enrollmentId, moduleId, seconds },
+        update: { seconds },
+      });
+    const rated = () =>
+      base.teacher.agent.put('/api/timesheet/rate').send({ hourlyRateAr: 12_000 }).expect(200);
+    return { ...base, student, enrollmentId, detail, complete, worked, rated, learn };
+  }
+
+  it('facture le temps passé au tarif du module, qu’il dépasse ou non l’estimation', async () => {
+    const t = await followed();
+    await t.rated();
+    const estimate = { totalMinutes: 90, totalAr: 18_000, completed: false };
+    expect((await t.detail()).billing).toEqual({
+      ...estimate,
+      doneMinutes: 0,
+      billedSeconds: 0,
+      billedAr: 0,
+      paidAr: 0,
+      lateAr: 0,
+    });
+    // Terminer une leçon ne coûte rien en soi : c'est le temps qui compte.
+    await t.complete();
+    expect((await t.detail()).billing).toMatchObject({ doneMinutes: 55, billedAr: 0 });
+
+    await t.worked(t.course.moduleId, 1800);
+    const expected = { ...estimate, billedSeconds: 1800, billedAr: 6000, lateAr: 6000 };
+    expect((await t.detail()).billing).toMatchObject(expected);
+    // Deux heures sur le second module, à son propre tarif : plus que les 90 minutes prévues.
+    await t.teacher.agent.patch(`/api/studio/modules/${t.second}`).send(rate(30_000)).expect(200);
+    await t.worked(t.second, 7200);
+    const over = { totalAr: 27_000, billedSeconds: 9000, billedAr: 66_000, lateAr: 66_000 };
+    expect((await t.detail()).billing).toMatchObject(over);
+    // La même chose partout, pour l'apprenant comme pour le formateur.
+    const reader = (await t.student.agent.get(t.learn)).body;
+    expect(reader.billing).toMatchObject(over);
+    expect((await t.student.agent.get('/api/me/enrollments')).body.items[0].billing).toEqual(
+      reader.billing,
+    );
+    expect((await t.teacher.agent.get('/api/learners')).body.items[0].billing).toEqual(
+      reader.billing,
+    );
+    for (const person of [t.student, t.teacher]) {
+      const room = await person.agent.get(`/api/calls/${t.enrollmentId}/course`).expect(200);
+      expect(room.body.billing).toEqual(reader.billing);
+    }
+  });
+
+  it('compte la séance en cours jusqu’à maintenant', async () => {
+    const t = await followed();
+    await t.rated();
+    await t.worked(t.course.moduleId, 60);
+    await db.studySession.create({
+      data: {
+        enrollmentId: t.enrollmentId,
+        moduleId: t.course.moduleId,
+        startedAt: new Date(Date.now() - 200_000),
+        lastSeenAt: new Date(Date.now() - 60_000),
+      },
+    });
+    const { billedSeconds } = (await t.detail()).billing;
+    expect(billedSeconds).toBeGreaterThanOrEqual(120);
+    expect(billedSeconds).toBeLessThanOrEqual(123);
+  });
+
+  it('fige le montant à la fin : les révisions ne sont pas facturées', async () => {
+    const t = await followed();
+    await t.rated();
+    await t.worked(t.course.moduleId, 600);
+    await db.studySession.create({
+      data: {
+        enrollmentId: t.enrollmentId,
+        moduleId: t.second,
+        startedAt: new Date(Date.now() - 120_000),
+        lastSeenAt: new Date(Date.now() - 30_000),
+      },
+    });
+    await db.lessonProgress.createMany({
+      data: (await db.lesson.findMany())
+        .filter((lesson) => lesson.id !== t.course.readingId)
+        .map((lesson) => ({ enrollmentId: t.enrollmentId, lessonId: lesson.id })),
+    });
+    await t.complete();
+    const final = (await t.detail()).billing;
+    expect(final.completed).toBe(true);
+    // 600 s déjà comptées, plus les 30 s de la séance en cours sur le second module.
+    expect(final.billedSeconds).toBeGreaterThanOrEqual(630);
+    expect(final.billedSeconds).toBeLessThanOrEqual(633);
+
+    await t.worked(t.course.moduleId, 5000);
+    await t.student.agent
+      .post(`${t.learn}/session`)
+      .send({ lessonId: t.course.readingId, resume: true })
+      .expect(200);
+    expect((await t.detail()).billing).toMatchObject({
+      billedSeconds: final.billedSeconds,
+      billedAr: final.billedAr,
+    });
+  });
+
+  it('reste « Non défini » quand un module travaillé n’a aucun tarif', async () => {
+    const t = await followed();
+    await t.worked(t.course.moduleId, 600);
+    expect((await t.detail()).billing).toMatchObject({ billedAr: null, totalAr: null });
+    // Le module sans tarif n'est pas encore commencé : le montant facturé est connu.
+    await t.teacher.agent
+      .patch(`/api/studio/modules/${t.course.moduleId}`)
+      .send(rate(12_000))
+      .expect(200);
+    expect((await t.detail()).billing).toMatchObject({ billedAr: 2000, totalAr: null });
+  });
+
+  it('n’est donné qu’à un apprenant inscrit', async () => {
+    const t = await followed();
+    expect((await t.teacher.agent.get(`/api/courses/${t.course.slug}`)).body).toMatchObject({
+      billing: null,
+      studySeconds: null,
+    });
+    expect((await t.detail()).billing).not.toBeNull();
+    expect((await request(app).get(`/api/courses/${t.course.slug}`)).body.billing).toBeNull();
+  });
+
+  it('donne le prix de l’heure sous le total, en moyenne si les tarifs diffèrent', async () => {
+    const { teacher, second, detail } = await scenario();
+    expect((await detail()).estimatedHourly).toBeNull();
+    await teacher.agent.put('/api/timesheet/rate').send({ hourlyRateAr: 12_000 }).expect(200);
+    expect((await detail()).estimatedHourly).toEqual({ rateAr: 12_000, average: false });
+    await teacher.agent.patch(`/api/studio/modules/${second}`).send(rate(30_000)).expect(200);
+    // 60 min à 12 000 et 30 min à 30 000 : 27 000 Ar pour 1 h 30.
+    expect((await detail()).estimatedHourly).toEqual({ rateAr: 18_000, average: true });
   });
 });
 

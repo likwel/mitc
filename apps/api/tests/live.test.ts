@@ -1,7 +1,10 @@
+import { emptyBoard, type BoardState } from '@formeo/shared';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import request from 'supertest';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { WebSocket } from 'ws';
+import { attachCallSockets } from '../src/features/calls/socket.js';
 import { app, db, publishCourse, resetDatabase, signIn } from './helpers.js';
 
 beforeEach(resetDatabase);
@@ -142,12 +145,91 @@ describe('séances d’étude', () => {
 
     // Une leçon d'une autre formation ne change pas le chapitre.
     const other = await publishCourse(teacher.agent, 'Autre formation');
-    const kept = await student.agent.post(session).send({ lessonId: other.readingId });
+    const kept = await student.agent
+      .post(session)
+      .send({ lessonId: other.readingId, resume: true });
     expect(kept.body).toMatchObject({ paused: false, moduleId: course.moduleId });
     await student.agent.post(session).send({ lessonId: -1 }).expect(400);
 
     const intruder = await signIn('ADMIN');
     await intruder.agent.get(`/api/calls/${id}/study`).expect(404);
+  });
+});
+
+describe('pause commune à toutes les pages', () => {
+  it('reste en pause tant que la reprise n’est pas demandée', async () => {
+    const { teacher, student, course, enrollmentId: id, session } = await scenario();
+    await student.agent.post(session).send({ lessonId: course.readingId }).expect(200);
+    await age(60);
+    await student.agent.post(`${session}/stop`).send({ paused: true }).expect(200);
+
+    // Une autre page signale sa présence : rien ne repart.
+    for (const lessonId of [course.readingId, course.quizId]) {
+      const seen = await student.agent.post(session).send({ lessonId }).expect(200);
+      expect(seen.body).toMatchObject({ startedAt: null, paused: true });
+    }
+    expect(await db.studySession.count()).toBe(1);
+    await age(600);
+    expect((await student.agent.get(session)).body.totalSeconds).toBe(60);
+    expect((await teacher.agent.get(`/api/calls/${id}/study`)).body.paused).toBe(true);
+
+    const resumed = await student.agent.post(session).send({ resume: true }).expect(200);
+    expect(resumed.body).toMatchObject({ paused: false });
+    expect(resumed.body.startedAt).not.toBeNull();
+    // Ensuite, les signaux ordinaires la prolongent.
+    expect((await student.agent.post(session)).body.paused).toBe(false);
+  });
+
+  it('retient la pause demandée après que la page a déjà été quittée', async () => {
+    const { student, session } = await scenario();
+    await student.agent.post(session).expect(200);
+    await student.agent.post(`${session}/stop`).expect(200);
+    await student.agent.post(`${session}/stop`).send({ paused: true }).expect(200);
+    expect((await student.agent.post(session)).body.paused).toBe(true);
+    expect(await db.studySession.count()).toBe(1);
+  });
+
+  it('met en pause les séances des autres formations en cours', async () => {
+    const { teacher, student, session } = await scenario();
+    const other = await publishCourse(teacher.agent, 'Seconde formation');
+    await student.agent.post(`/api/courses/${other.slug}/enroll`).expect(201);
+    const elsewhere = `/api/learn/${other.slug}/session`;
+    await student.agent.post(session);
+    await student.agent.post(elsewhere);
+    // Quitter une page n'arrête que la sienne…
+    await student.agent.post(`${session}/stop`).expect(200);
+    expect((await student.agent.get(elsewhere)).body.startedAt).not.toBeNull();
+    // … la pause les arrête toutes.
+    await student.agent.post(session).expect(200);
+    await student.agent.post(`${session}/stop`).send({ paused: true }).expect(200);
+    expect((await student.agent.get(elsewhere)).body).toMatchObject({
+      startedAt: null,
+      paused: true,
+    });
+  });
+});
+
+describe('notifications vues', () => {
+  it('marque vues celles d’une inscription quand sa salle est ouverte', async () => {
+    const { teacher, student, course, enrollmentId: id, session } = await scenario();
+    const second = await signIn('STUDENT', 'second@test.local');
+    await second.agent.post(`/api/courses/${course.slug}/enroll`).expect(201);
+    await student.agent.post(session);
+    await second.agent.post(session);
+    const read = '/api/notifications/read';
+    // Un autre compte ne marque rien chez le formateur.
+    await student.agent.post(read).send({ enrollmentId: id }).expect(200);
+    expect((await teacher.agent.get('/api/notifications')).body.unread).toBe(2);
+    const after = await teacher.agent.post(read).send({ enrollmentId: id }).expect(200);
+    expect(after.body.unread).toBe(1);
+    expect(
+      after.body.items.map((i: { enrollmentId: number; read: boolean }) => [
+        i.enrollmentId,
+        i.read,
+      ]),
+    ).toContainEqual([id, true]);
+    await teacher.agent.post(read).send({}).expect(400);
+    await teacher.agent.post(read).send({ enrollmentId: id, upToId: 1 }).expect(400);
   });
 });
 
@@ -191,49 +273,69 @@ describe('certificat au choix du créateur', () => {
 
 describe('visioconférence', () => {
   const server = app.listen(0, '127.0.0.1');
+  const closeCalls = attachCallSockets(server);
   let base = '';
-  const streams: AbortController[] = [];
+  const channels: WebSocket[] = [];
 
   beforeAll(async () => {
     if (!server.listening) await once(server, 'listening');
-    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    base = `127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+  // Les salles sont en mémoire : un test qui échoue ne doit rien y laisser.
+  afterEach(async () => {
+    const open = channels.splice(0).filter((socket) => socket.readyState !== socket.CLOSED);
+    await Promise.all(
+      open.map((socket) => {
+        const closed = once(socket, 'close');
+        socket.close(1000);
+        return closed;
+      }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
   });
   afterAll(() => {
-    streams.forEach((s) => s.abort());
+    closeCalls();
     server.closeAllConnections();
     server.close();
   });
 
-  const cookieOf = async (agent: Awaited<ReturnType<typeof signIn>>['agent'], email: string) => {
-    const response = await agent.post('/api/auth/login').send({ email, password: 'motdepasse1' });
-    return response.headers['set-cookie']![0]!.split(';')[0]!;
-  };
+  type Agent = Awaited<ReturnType<typeof signIn>>['agent'];
+  const socketUrl = (ticket: string, path = '/api/calls/socket') =>
+    `ws://${base}${path}?ticket=${ticket}`;
+  const ticketOf = async (agent: Agent, id: number): Promise<string> =>
+    (await agent.post(`/api/calls/${id}/ticket`).expect(200)).body.ticket;
 
-  /** Ouvre le flux d'un participant et lit ses évènements un à un. */
-  async function connect(id: number, cookie: string) {
-    const controller = new AbortController();
-    streams.push(controller);
-    const response = await fetch(`${base}/api/calls/${id}/events`, {
-      headers: { Cookie: cookie },
-      signal: controller.signal,
+  /** Statut HTTP du refus d'un canal. */
+  const refusal = (url: string) =>
+    new Promise<number>((resolve, reject) => {
+      const socket = new WebSocket(url);
+      socket.on('unexpected-response', (_request, response) => resolve(response.statusCode!));
+      socket.on('open', () => reject(new Error('canal ouvert')));
+      socket.on('error', () => {});
     });
-    expect(response.status).toBe(200);
-    const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
-    let buffer = '';
-    const next = async (): Promise<{ event: string; data: unknown }> => {
-      for (;;) {
-        const end = buffer.indexOf('\n\n');
-        if (end >= 0) {
-          const block = buffer.slice(0, end);
-          buffer = buffer.slice(end + 2);
-          const event = /^event: (.*)$/m.exec(block)?.[1];
-          if (event) return { event, data: JSON.parse(/^data: (.*)$/m.exec(block)![1]!) };
-          continue;
-        }
-        const { value, done } = await reader.read();
-        if (done) throw new Error('flux fermé');
-        buffer += value;
+
+  /** Ouvre le canal d'un participant et lit ses évènements un à un. */
+  async function connect(id: number, agent: Agent) {
+    const socket = new WebSocket(socketUrl(await ticketOf(agent, id)));
+    channels.push(socket);
+    const queue: { event: string; data: unknown }[] = [];
+    let wake = () => {};
+    let closed = false;
+    socket.on('message', (data) => {
+      queue.push(JSON.parse(String(data)));
+      wake();
+    });
+    socket.on('close', () => {
+      closed = true;
+      wake();
+    });
+    await once(socket, 'open');
+    const next = async () => {
+      while (!queue.length) {
+        if (closed) throw new Error('canal fermé');
+        await new Promise<void>((resolve) => (wake = resolve));
       }
+      return queue.shift()!;
     };
     /** Le prochain évènement de ce nom ; les autres sont ignorés. */
     const until = async <T = Record<string, unknown>>(name: string): Promise<T> => {
@@ -242,14 +344,29 @@ describe('visioconférence', () => {
         if (message.event === name) return message.data as T;
       }
     };
-    return { next, until, close: () => controller.abort() };
+    return {
+      next,
+      until,
+      /** Départ voulu. */
+      close: () => socket.close(1000),
+      /** Coupure brutale. */
+      drop: () => socket.terminate(),
+    };
   }
 
   type Room = {
     self: number;
     group: boolean;
     waiting: { userId: number; name: string }[];
-    participants: { userId: number; role: string; control: boolean; requesting: boolean }[];
+    participants: {
+      userId: number;
+      role: string;
+      control: boolean;
+      video: boolean;
+      audio: boolean;
+      requesting: boolean;
+      wants: { lessonId: number; title: string } | null;
+    }[];
   };
   type Stream = Awaited<ReturnType<typeof connect>>;
   /** Attend l'état de la salle qui vérifie la condition. */
@@ -264,15 +381,9 @@ describe('visioconférence', () => {
   async function classroom() {
     const base = await scenario();
     const url = `/api/calls/${base.enrollmentId}`;
-    const learner = await connect(
-      base.enrollmentId,
-      await cookieOf(base.student.agent, 'student@test.local'),
-    );
+    const learner = await connect(base.enrollmentId, base.student.agent);
     await learner.until('ready');
-    const host = await connect(
-      base.enrollmentId,
-      await cookieOf(base.teacher.agent, 'instructor@test.local'),
-    );
+    const host = await connect(base.enrollmentId, base.teacher.agent);
     await host.until('ready');
     await roomWhen(learner, (room) => room.participants.length === 2);
 
@@ -283,7 +394,7 @@ describe('visioconférence', () => {
       await person.agent.post(`/api/courses/${base.course.slug}/enroll`).expect(201);
       const outline = await person.agent.get(`/api/learn/${base.course.slug}`);
       const enrollmentId: number = outline.body.enrollmentId;
-      const stream = await connect(enrollmentId, await cookieOf(person.agent, email));
+      const stream = await connect(enrollmentId, person.agent);
       return { ...person, stream, url: `/api/calls/${enrollmentId}` };
     };
     const decide = (userId: number, decision: string) =>
@@ -309,23 +420,27 @@ describe('visioconférence', () => {
 
     const intruder = await signIn('ADMIN');
     await intruder.agent.get(`/api/calls/${id}`).expect(404);
-    await intruder.agent.get(`/api/calls/${id}/events`).expect(404);
+    await intruder.agent.post(`/api/calls/${id}/ticket`).expect(404);
     await intruder.agent.post(`/api/calls/${id}/view`).send(view(1)).expect(404);
     await student.agent
-      .get(`/api/calls/${id}/events`)
+      .post(`/api/calls/${id}/ticket`)
       .set('Sec-Fetch-Site', 'same-site')
       .expect(403);
+    await request(app).post(`/api/calls/${id}/ticket`).expect(401);
     const offer = { description: { type: 'offer', sdp: 'v=0' } };
     await student.agent.post(`/api/calls/${id}/signal`).send({ to: 1, message: offer }).expect(409);
 
-    const learner = await connect(id, await cookieOf(student.agent, 'student@test.local'));
-    expect(await learner.next()).toEqual({ event: 'ready', data: { self: student.id } });
+    const learner = await connect(id, student.agent);
+    expect(await learner.next()).toEqual({
+      event: 'ready',
+      data: { self: student.id, resumed: false },
+    });
     expect(await learner.until('room')).toMatchObject({ group: false, waiting: [] });
     // L'autre est prévenu qu'on l'attend.
     const alerts = await teacher.agent.get('/api/notifications');
     expect(alerts.body.items[0]).toMatchObject({ type: 'CALL_WAITING', enrollmentId: id });
 
-    const host = await connect(id, await cookieOf(teacher.agent, 'instructor@test.local'));
+    const host = await connect(id, teacher.agent);
     await host.until('ready');
     expect(await learner.until('joined')).toEqual({ userId: teacher.id });
 
@@ -340,6 +455,301 @@ describe('visioconférence', () => {
 
     host.close();
     expect(await learner.until('left')).toEqual({ userId: teacher.id });
+    learner.close();
+  });
+
+  it('reprend la place d’un écran coupé, sans rompre la connexion des autres', async () => {
+    const { teacher, student, enrollmentId: id } = await scenario();
+    const session = 'ecran-de-l-apprenant';
+    const open = async () => {
+      const ticket = await student.agent.post(`/api/calls/${id}/ticket`).send({ session });
+      const socket = new WebSocket(socketUrl(ticket.body.ticket));
+      channels.push(socket);
+      const received: { event: string; data: unknown }[] = [];
+      socket.on('message', (data) => received.push(JSON.parse(String(data))));
+      await once(socket, 'open');
+      return { socket, received };
+    };
+    const host = await connect(id, teacher.agent);
+    await host.until('ready');
+    const first = await open();
+    await host.until('joined');
+    first.socket.terminate();
+    type Seen = { participants: { userId: number; away: boolean }[] };
+    const away = async (expected: boolean) => {
+      for (;;) {
+        const seen = await host.until<Seen>('room');
+        if (seen.participants.find((p) => p.userId === student.id)?.away === expected) return;
+      }
+    };
+    await away(true);
+    // Injoignable pour l'instant : la négociation sera renvoyée.
+    const offer = { connection: 'connexion-1', description: { type: 'offer', sdp: 'v=0' } };
+    const signal = () =>
+      teacher.agent.post(`/api/calls/${id}/signal`).send({ to: student.id, message: offer });
+    expect((await signal().expect(200)).body.delivered).toBe(false);
+
+    const second = await open();
+    await away(false);
+    expect((await signal()).body.delivered).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(second.received[0]).toEqual({
+      event: 'ready',
+      data: { self: student.id, resumed: true },
+    });
+    expect(second.received.at(-1)).toEqual({
+      event: 'signal',
+      data: { from: teacher.id, message: offer },
+    });
+    await student.agent.post(`/api/calls/${id}/ticket`).send({ session: 'x y' }).expect(400);
+    second.socket.close(1000);
+    expect(await host.until('left')).toEqual({ userId: student.id });
+    host.close();
+  });
+
+  it('n’ouvre le canal qu’avec un ticket neuf, une seule fois', async () => {
+    const { student, enrollmentId: id } = await scenario();
+    expect(await refusal(socketUrl('inconnu'))).toBe(401);
+    expect(await refusal(`ws://${base}/api/calls/socket`)).toBe(401);
+    const ticket = await ticketOf(student.agent, id);
+    expect(await refusal(socketUrl(ticket, '/api/autre'))).toBe(404);
+    const socket = new WebSocket(socketUrl(ticket));
+    await once(socket, 'open');
+    expect(await refusal(socketUrl(ticket))).toBe(401);
+    socket.close(1000);
+
+    // Un droit retiré entre le ticket et l'ouverture est pris en compte.
+    const late = await ticketOf(student.agent, id);
+    await db.user.update({ where: { id: student.id }, data: { role: 'INSTRUCTOR' } });
+    expect(await refusal(socketUrl(late))).toBe(403);
+  });
+
+  it('en groupe, ouvre pour tous la leçon proposée quand le formateur accepte', async () => {
+    const { teacher, student, course, url, learner, host, knock, decide } = await classroom();
+    const other = await knock('second');
+    await other.stream.until('lobby');
+    await decide(other.id, 'admit').expect(204);
+    await roomWhen(learner, (room) => room.group);
+    await teacher.agent.post(`${url}/view`).send(view(course.readingId, 90)).expect(204);
+    for (const stream of [host, learner, other.stream]) await stream.until('view');
+
+    const elsewhere = await publishCourse(teacher.agent, 'Autre formation');
+    await student.agent.post(`${url}/permission`).send({ lessonId: elsewhere.quizId }).expect(404);
+    await student.agent.post(`${url}/permission`).send({ lessonId: course.quizId }).expect(204);
+    const asked = await roomWhen(host, (room) => room.participants.some((p) => p.requesting));
+    expect(asked.participants.find((p) => p.userId === student.id)!.wants).toEqual({
+      lessonId: course.quizId,
+      title: 'Quiz',
+    });
+
+    await decide(student.id, 'grant').expect(204);
+    const opened = { lessonId: course.quizId, top: 0, codeTabs: [], from: 0 };
+    for (const stream of [host, learner, other.stream]) {
+      expect(await stream.until('view')).toMatchObject(opened);
+    }
+    // La main est à la personne qui a proposé : les autres la suivent.
+    await student.agent.post(`${url}/view`).send(view(course.quizId, 200)).expect(204);
+    expect(await other.stream.until('view')).toMatchObject({ from: student.id, top: 200 });
+    expect(await host.until('view')).toMatchObject({ from: student.id, top: 200 });
+
+    // Refusée, la proposition ne déplace personne et disparaît.
+    await other.agent.post(`${other.url}/permission`).send({ lessonId: course.readingId });
+    await decide(other.id, 'refuse').expect(204);
+    const after = await roomWhen(host, (room) => room.participants.every((p) => !p.requesting));
+    expect(after.participants.every((p) => p.wants === null)).toBe(true);
+    await student.agent.post(`${url}/view`).send(view(course.quizId, 210)).expect(204);
+    expect(await other.stream.until('view')).toMatchObject({ top: 210 });
+    [learner, host, other.stream].forEach((stream) => stream.close());
+  });
+
+  it('signale qui écrit aux autres personnes présentes seulement', async () => {
+    const { student, url, learner, host, knock } = await classroom();
+    await student.agent.post(`${url}/typing`).send({ typing: true }).expect(204);
+    expect(await host.until('typing')).toEqual({
+      from: student.id,
+      name: 'Compte STUDENT',
+      typing: true,
+    });
+    await student.agent.post(`${url}/typing`).send({ typing: 'oui' }).expect(400);
+    await student.agent.post(`${url}/typing`).send({ typing: false }).expect(204);
+    expect(await host.until('typing')).toMatchObject({ typing: false });
+    // L'auteur ne reçoit pas son propre signal : sa prochaine nouvelle est son message.
+    await student.agent.post(`${url}/chat`).send({ text: 'Fini' }).expect(204);
+    let next = await learner.next();
+    while (next.event !== 'chat') {
+      expect(next.event).not.toBe('typing');
+      next = await learner.next();
+    }
+    const second = await knock('second');
+    await second.stream.until('lobby');
+    await second.agent.post(`${second.url}/typing`).send({ typing: true }).expect(409);
+  });
+
+  it('relaie la discussion et la rend à qui revient, sans l’enregistrer', async () => {
+    const { teacher, student, url, enrollmentId, learner, host, knock } = await classroom();
+    await student.agent.post(`${url}/chat`).send({ text: '  Bonjour !  ' }).expect(204);
+    const message = {
+      id: expect.any(Number),
+      from: student.id,
+      name: 'Compte STUDENT',
+      role: 'LEARNER',
+      text: 'Bonjour !',
+    };
+    expect(await host.until('chat')).toMatchObject(message);
+    expect(await learner.until('chat')).toMatchObject(message);
+    await student.agent.post(`${url}/chat`).send({ text: '   ' }).expect(400);
+    await student.agent
+      .post(`${url}/chat`)
+      .send({ text: 'a'.repeat(501) })
+      .expect(400);
+
+    // Ni en attente ni hors de la salle : rien à lire, rien à écrire.
+    const second = await knock('second');
+    await second.stream.until('lobby');
+    await second.agent.post(`${second.url}/chat`).send({ text: 'Coucou' }).expect(409);
+
+    // L'apprenant part et revient : il retrouve tout, y compris ce qui s'est dit sans lui.
+    second.stream.close();
+    learner.close();
+    await host.until('left');
+    await teacher.agent.post(`${url}/chat`).send({ text: 'Revenez vite' }).expect(204);
+    const back = await connect(enrollmentId, student.agent);
+    const history = await back.until<{ messages: { text: string }[] }>('chat-history');
+    expect(history.messages.map((m) => m.text)).toEqual(['Bonjour !', 'Revenez vite']);
+
+    // Aucune table ne contient les messages.
+    const tables = await db.$queryRaw<{ table_name: string }[]>`
+      SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'`;
+    expect(tables.filter((t) => /chat|message/.test(t.table_name))).toEqual([]);
+    back.close();
+    host.close();
+  });
+
+  it('annonce à tous qui a son image ou son micro coupés', async () => {
+    const { student, url, learner, host } = await classroom();
+    const of = (room: Room) => room.participants.find((p) => p.userId === student.id)!;
+    await student.agent.post(`${url}/media`).send({ video: false, audio: true }).expect(204);
+    const off = await roomWhen(host, (room) => !of(room).video);
+    expect(of(off).audio).toBe(true);
+    await student.agent.post(`${url}/media`).send({ video: true, audio: false }).expect(204);
+    await roomWhen(host, (room) => of(room).video && !of(room).audio);
+    await student.agent.post(`${url}/media`).send({ video: 'non' }).expect(400);
+    host.close();
+    learner.close();
+  });
+
+  it('à deux, la main levée est un signe que le formateur voit et baisse', async () => {
+    const { teacher, student, url, learner, host, decide } = await classroom();
+    await student.agent.post(`${url}/permission`).expect(204);
+    const raised = await roomWhen(host, (room) => room.participants.some((p) => p.requesting));
+    expect(raised.participants.find((p) => p.userId === student.id)!.requesting).toBe(true);
+    // L'apprenant garde la page : à deux, il n'y a rien à accorder.
+    await student.agent.post(`${url}/view`).send(view(1)).expect(204);
+    await decide(student.id, 'refuse').expect(204);
+    expect(await learner.until('permission')).toEqual({ outcome: 'seen' });
+    await decide(student.id, 'refuse').expect(409);
+    await decide(student.id, 'revoke').expect(409);
+
+    await student.agent.post(`${url}/permission`).expect(204);
+    await student.agent.delete(`${url}/permission`).expect(204);
+    await roomWhen(host, (room) => room.participants.every((p) => !p.requesting));
+    // Le formateur n'a pas de main à lever.
+    await teacher.agent.post(`${url}/permission`).expect(204);
+    await student.agent.post(`${url}/permission`).expect(204);
+    const after = await roomWhen(host, (room) => room.participants.some((p) => p.requesting));
+    expect(after.participants.filter((p) => p.requesting).map((p) => p.userId)).toEqual([
+      student.id,
+    ]);
+  });
+
+  it('partage l’ardoise en direct : pages, traits, formes et textes', async () => {
+    const { teacher, student, url, learner, host, knock, decide } = await classroom();
+    const stroke = (id: string, points: number[][], pageId = 'page-1') => ({
+      type: 'stroke',
+      pageId,
+      stroke: { id, color: '#1d4ed8', width: 4, erase: false, points },
+    });
+    const send = (agent: typeof student.agent, op: object) => agent.post(`${url}/board`).send(op);
+    await send(teacher.agent, { type: 'open', open: true }).expect(204);
+    expect(await learner.until('board-op')).toMatchObject({ op: { type: 'open', open: true } });
+    await send(student.agent, stroke('a', [[1, 2]])).expect(204);
+    await send(student.agent, stroke('a', [[3, 4]])).expect(204);
+    expect(await host.until('board-op')).toMatchObject({ op: { type: 'open' } });
+    expect(await host.until('board-op')).toMatchObject({
+      op: { type: 'stroke' },
+      from: student.id,
+    });
+    expect(await host.until('board-op')).toMatchObject({ op: { stroke: { points: [[3, 4]] } } });
+    // La feuille remplit chaque écran : écrire autour de la zone centrale est admis.
+    await send(student.agent, stroke('large', [[900, -200]])).expect(204);
+    await send(student.agent, { type: 'delete', pageId: 'page-1', ids: ['large'] }).expect(204);
+    // Nul ne prolonge le trait d'un autre ; bien trop loin ou mal formé, rien n'est accepté.
+    await send(teacher.agent, stroke('a', [[5, 5]])).expect(409);
+    await send(student.agent, stroke('b', [[9000, 2]])).expect(400);
+    await send(student.agent, { type: 'put', pageId: 'page-1', elements: [{ kind: 'x' }] }).expect(
+      400,
+    );
+
+    // Une nouvelle page, renommée, montrée, avec une forme et un texte.
+    const box = {
+      kind: 'shape',
+      id: 's',
+      shape: 'diamond',
+      x: 10,
+      y: 10,
+      w: 100,
+      h: 60,
+      color: '#111827',
+      width: 3,
+      text: 'x > 0 ?',
+    };
+    const note = { kind: 'text', id: 't', x: 5, y: 90, text: 'Début', color: '#dc2626', size: 34 };
+    for (const op of [
+      { type: 'page.add', page: { id: 'p2', name: 'Algorithme' } },
+      { type: 'page.show', pageId: 'p2' },
+      { type: 'page.rename', pageId: 'p2', name: 'Boucle' },
+      { type: 'put', pageId: 'p2', elements: [box, note] },
+    ]) {
+      await send(teacher.agent, op).expect(204);
+    }
+    await send(teacher.agent, { type: 'page.show', pageId: 'absente' }).expect(409);
+    await send(teacher.agent, { type: 'page.rename', pageId: 'p2', name: '  ' }).expect(400);
+
+    // En groupe, il faut la main ; la personne qui arrive reçoit l'ardoise complète.
+    const other = await knock('second');
+    await other.stream.until('lobby');
+    await decide(other.id, 'admit').expect(204);
+    const board = await other.stream.until<BoardState>('board');
+    expect(board).toMatchObject({ open: true, active: 'p2' });
+    expect(board.pages.map((p) => [p.name, p.elements.map((e) => e.id)])).toEqual([
+      ['Ardoise 1', ['a']],
+      ['Boucle', ['s', 't']],
+    ]);
+    await roomWhen(learner, (room) => room.group);
+    const refused = await send(student.agent, stroke('c', [[1, 1]])).expect(403);
+    expect(refused.body.error.code).toBe('no_control');
+    await send(student.agent, { type: 'page.remove', pageId: 'p2' }).expect(403);
+    // … mais chacun peut relire l'ardoise.
+    expect((await student.agent.get(`${url}/board`).expect(200)).body).toEqual(board);
+
+    await send(teacher.agent, { type: 'page.remove', pageId: 'page-1' }).expect(204);
+    expect(await other.stream.until('board-op')).toMatchObject({ op: { type: 'page.remove' } });
+    await send(teacher.agent, { type: 'page.remove', pageId: 'p2' }).expect(409);
+
+    // Les apprenants partis, l'ardoise repart vierge.
+    other.stream.close();
+    learner.close();
+    expect(await host.until('board')).toEqual(emptyBoard());
+  });
+
+  it('rafraîchit la salle quand le formateur corrige une leçon', async () => {
+    const { teacher, course, learner, host } = await classroom();
+    await teacher.agent
+      .put(`/api/studio/lessons/${course.readingId}`)
+      .send({ title: 'Lecture corrigée', type: 'READING', durationMinutes: 5, content: 'Neuf' })
+      .expect(200);
+    expect(await learner.until('content')).toEqual({ lessonId: course.readingId });
+    host.close();
     learner.close();
   });
 
@@ -425,22 +835,62 @@ describe('visioconférence', () => {
     learner.close();
   });
 
-  it('termine la leçon depuis la salle, pour l’apprenant seulement', async () => {
+  it('termine la leçon depuis la salle, par l’apprenant ou par son formateur', async () => {
     const { teacher, student, course, url, learner, host } = await classroom();
     const complete = (lesson: number) => `${url}/lessons/${lesson}/complete`;
-    await teacher.agent.post(complete(course.readingId)).expect(403);
+    const done = async () => {
+      for (const agent of [teacher.agent, student.agent]) {
+        const outline = await agent.get(`${url}/course`).expect(200);
+        expect(
+          outline.body.modules[0].lessons.map((l: { completed: boolean }) => l.completed),
+        ).toEqual([true, false]);
+      }
+    };
+    // Un test se réussit : personne ne le valide à la place de l'apprenant.
+    await teacher.agent.post(complete(course.quizId)).expect(409);
     await student.agent.post(complete(course.quizId)).expect(409);
-    const state = await student.agent.post(complete(course.readingId)).expect(200);
+    // Le formateur termine la leçon pour son apprenant.
+    const state = await teacher.agent.post(complete(course.readingId)).expect(200);
     expect(state.body.completedLessons).toBe(1);
     await host.until('progress');
-    for (const agent of [teacher.agent, student.agent]) {
-      const outline = await agent.get(`${url}/course`).expect(200);
-      expect(
-        outline.body.modules[0].lessons.map((l: { completed: boolean }) => l.completed),
-      ).toEqual([true, false]);
-    }
+    await learner.until('progress');
+    await done();
+    await student.agent.post(complete(course.readingId)).expect(200);
+    expect(await db.lessonProgress.count()).toBe(1);
     host.close();
     learner.close();
+  });
+
+  it('en groupe, le formateur termine la leçon pour les apprenants présents', async () => {
+    const { teacher, course, url, enrollmentId, learner, host, knock, decide } = await classroom();
+    const present = await knock('second');
+    await present.stream.until('lobby');
+    await decide(present.id, 'admit').expect(204);
+    await present.stream.until('ready');
+    const waiting = await knock('troisieme');
+    await waiting.stream.until('lobby');
+    await teacher.agent.post(`${url}/lessons/${course.readingId}/complete`).expect(200);
+    const done = async () =>
+      (await db.lessonProgress.findMany({ select: { enrollment: { select: { userId: true } } } }))
+        .map((p) => p.enrollment.userId)
+        .sort();
+    const first = (await db.enrollment.findUniqueOrThrow({ where: { id: enrollmentId } })).userId;
+    // Ni la personne en attente d'admission, ni celle qui n'est pas venue.
+    expect(await done()).toEqual([first, present.id].sort());
+    [learner, host, present.stream, waiting.stream].forEach((stream) => stream.close());
+  });
+
+  it('hors de la salle, le formateur ne termine que pour l’apprenant de la séance', async () => {
+    const { teacher, course, enrollmentId } = await scenario();
+    const other = await signIn('STUDENT', 'autre@test.local');
+    await other.agent.post(`/api/courses/${course.slug}/enroll`).expect(201);
+    await teacher.agent
+      .post(`/api/calls/${enrollmentId}/lessons/${course.readingId}/complete`)
+      .expect(200);
+    expect(await db.lessonProgress.findMany()).toMatchObject([{ enrollmentId }]);
+    await other.agent
+      .post(`/api/calls/${enrollmentId}/lessons/${course.readingId}/complete`)
+      .expect(404);
   });
 
   it('n’admet un second apprenant qu’avec l’accord du formateur', async () => {
@@ -558,6 +1008,8 @@ describe('visioconférence', () => {
     // Plus aucun apprenant : la personne en attente entre d'elle-même.
     expect(await next.stream.next()).toMatchObject({ event: 'ready' });
     expect(await next.stream.next()).toMatchObject({ event: 'room', data: { group: false } });
+    // Pas un message échangé avant son arrivée avec la personne précédente.
+    expect(await next.stream.next()).toEqual({ event: 'chat-history', data: { messages: [] } });
     // Ni la page ni les réponses de la personne précédente ne lui sont montrées : le
     // message qui suit l'état de la salle est le premier envoyé ensuite.
     const hello = { description: { type: 'offer', sdp: 'v=0' } };

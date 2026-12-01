@@ -8,12 +8,16 @@ function Bar({
   icon: Icon,
   children,
   actions,
+  quiet,
 }: {
   tone: 'idle' | 'shared' | 'locked' | 'asking';
   icon: typeof Hand;
   children: ReactNode;
   actions?: ReactNode;
+  /** Informations fermées : un message sans rien à faire disparaît. */
+  quiet?: boolean;
 }) {
+  if (quiet && !actions) return null;
   const colors = {
     idle: 'border-line bg-brand-50',
     shared: 'border-emerald-200 bg-emerald-50',
@@ -34,7 +38,16 @@ function Bar({
 }
 
 /** Qui voit quoi, qui peut agir : et les demandes de main, à traiter sur place. */
-export function ClassroomBar({ call, peerName }: { call: Call; peerName: string }) {
+export function ClassroomBar({
+  call,
+  peerName,
+  quiet = false,
+}: {
+  call: Call;
+  peerName: string;
+  /** Ne montrer que ce qui appelle une action ou une attente. */
+  quiet?: boolean;
+}) {
   const notify = useToast();
   const { room, me, session } = call;
   const run = (action: Promise<unknown> | undefined) =>
@@ -42,7 +55,8 @@ export function ClassroomBar({ call, peerName }: { call: Call; peerName: string 
 
   if (!room || !me) {
     return (
-      <Bar tone="idle" icon={RefreshCw}>
+      // L'attente en salon reste annoncée : sans cela, rien n'expliquerait le silence.
+      <Bar tone="idle" icon={RefreshCw} quiet={quiet && call.state?.status !== 'lobby'}>
         {call.state?.status === 'lobby'
           ? 'En attente du formateur ; vous pouvez lire de votre côté.'
           : 'Rejoignez la visio pour partager la même page.'}
@@ -54,7 +68,7 @@ export function ClassroomBar({ call, peerName }: { call: Call; peerName: string 
 
   if (!others.length && !room.waiting.length) {
     return (
-      <Bar tone="idle" icon={RefreshCw}>
+      <Bar tone="idle" icon={RefreshCw} quiet={quiet}>
         Vous êtes seul dans la salle : la page sera partagée dès qu’on vous rejoint.
       </Bar>
     );
@@ -66,8 +80,35 @@ export function ClassroomBar({ call, peerName }: { call: Call; peerName: string 
   const request = arriving
     ? { person: arriving, text: 'souhaite rejoindre la séance', yes: 'admit', no: 'reject' }
     : asking
-      ? { person: asking, text: 'demande la main', yes: 'grant', no: 'refuse' }
+      ? {
+          person: asking,
+          text: asking.wants
+            ? `lève la main pour aller à « ${asking.wants.title} »`
+            : 'lève la main',
+          yes: 'grant',
+          no: 'refuse',
+        }
       : null;
+  if (teaches && request && !arriving && !room.group) {
+    const { person } = request;
+    return (
+      <Bar
+        tone="asking"
+        icon={Hand}
+        actions={
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => run(session.current?.decide(person.userId, 'refuse'))}
+          >
+            <Check className="size-4" aria-hidden /> Vu
+          </button>
+        }
+      >
+        <span className="font-extrabold">{person.name}</span> lève la main.
+      </Bar>
+    );
+  }
   if (teaches && request) {
     const { person, text, yes, no } = request;
     return (
@@ -101,8 +142,27 @@ export function ClassroomBar({ call, peerName }: { call: Call; peerName: string 
   }
 
   if (!room.group) {
+    if (me.requesting) {
+      return (
+        <Bar
+          tone="asking"
+          icon={Hand}
+          actions={
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => run(session.current?.releaseControl())}
+            >
+              Annuler
+            </button>
+          }
+        >
+          Main levée : le formateur est prévenu.
+        </Bar>
+      );
+    }
     return (
-      <Bar tone="shared" icon={RefreshCw}>
+      <Bar tone="shared" icon={RefreshCw} quiet={quiet}>
         Page synchronisée avec {companions(call, peerName)}
         <span className="max-sm:sr-only"> : chacun voit et fait défiler la même chose</span>.
       </Bar>
@@ -115,6 +175,7 @@ export function ClassroomBar({ call, peerName }: { call: Call; peerName: string 
       <Bar
         tone="shared"
         icon={RefreshCw}
+        quiet={quiet}
         actions={
           holder && (
             <button
@@ -172,12 +233,21 @@ export function ClassroomBar({ call, peerName }: { call: Call; peerName: string 
             className="btn btn-primary btn-sm"
             onClick={() => run(session.current?.requestControl())}
           >
-            <Hand className="size-4" aria-hidden /> Demander la main
+            <Hand className="size-4" aria-hidden /> Lever la main
           </button>
         )
       }
     >
-      {me.requesting ? 'Demande envoyée au formateur.' : 'Vous suivez la séance du formateur.'}
+      {!me.requesting ? (
+        <>
+          Vous suivez le formateur.
+          <span className="max-sm:sr-only"> Levez la main, ou choisissez la leçon à proposer.</span>
+        </>
+      ) : me.wants ? (
+        `Main levée pour aller à « ${me.wants.title} » : en attente du formateur.`
+      ) : (
+        'Main levée : en attente du formateur.'
+      )}
     </Bar>
   );
 }

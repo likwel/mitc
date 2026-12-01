@@ -15,7 +15,8 @@
     "db:deploy": "prisma migrate deploy",
     "db:seed": "tsx src/seed/seed.ts",
     "db:catalogue": "tsx src/seed/import-catalogue.ts",
-    "db:studio": "prisma studio"
+    "db:studio": "prisma studio",
+    "mail:test": "tsx src/mail-test.ts"
   },
   "dependencies": {
     "@formeo/shared": "*",
@@ -32,6 +33,7 @@
     "marked": "^18.3.0",
     "nodemailer": "^10.6.1",
     "pdfkit": "^0.21.0",
+    "ws": "^8.23.1",
     "zod": "^4.1.12"
   },
   "devDependencies": {
@@ -43,6 +45,7 @@
     "@types/pdfkit": "^0.17.7",
     "@types/pg": "^8.15.6",
     "@types/supertest": "^6.0.3",
+    "@types/ws": "^8.18.2",
     "pg": "^8.16.3",
     "prisma": "^7.10.1",
     "supertest": "^7.1.4",

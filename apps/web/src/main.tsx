@@ -1,3 +1,5 @@
+// Écriture manuscrite de l'ardoise.
+import '@fontsource-variable/caveat';
 import '@fontsource-variable/source-sans-3';
 import './index.css';
 import { QueryClientProvider } from '@tanstack/react-query';

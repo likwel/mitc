@@ -1,8 +1,8 @@
 import { ArrowRight, Check, CircleCheck } from 'lucide-react';
 
 /**
- * Fin d'une leçon en salle de cours : « Terminer et suivant ». Les deux participants voient
- * le même bouton ; seul l'apprenant valide sa progression.
+ * Fin d'une leçon en salle de cours : « Terminer et suivant ». L'apprenant comme son formateur
+ * valident la leçon ; un test, lui, doit d'abord être réussi par l'apprenant.
  */
 export function LessonFooter({
   completed,
@@ -29,9 +29,11 @@ export function LessonFooter({
   onNext: () => void;
 }) {
   const needsQuiz = isQuiz && !completed;
+  // Le formateur passe un test non réussi sans le valider.
+  const passes = completed || (needsQuiz && !learner);
   const label = !hasNext
     ? 'Terminer la formation'
-    : completed
+    : passes
       ? endsChapter
         ? 'Chapitre suivant'
         : 'Suivant'
@@ -41,8 +43,7 @@ export function LessonFooter({
   const Icon = hasNext ? ArrowRight : Check;
   // Rien à faire de plus après la dernière leçon validée.
   const done = completed && !hasNext;
-  // Le formateur ne valide rien : il peut seulement passer à la suite.
-  const blocked = locked || (learner ? needsQuiz : !hasNext);
+  const blocked = locked || (needsQuiz && (learner || !hasNext));
 
   return (
     <footer className="flex flex-col items-center gap-3 border-t border-line pt-6">

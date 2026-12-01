@@ -15,10 +15,13 @@ import { Link, useSearchParams } from 'react-router';
 import { CourseCover } from '../components/CourseCover';
 import { DownloadPdf } from '../components/DownloadPdf';
 import { FavoriteButton } from '../components/FavoriteButton';
+import { HoursAndPrice } from '../components/HoursAndPrice';
 import { LevelBadge } from '../components/LevelBadge';
+import { ownPaymentsPath, PaymentsButton } from '../components/PaymentsDialog';
 import { CountUp, Reveal } from '../components/motion';
 import { SearchField } from '../components/SearchField';
 import { SearchSelect } from '../components/SearchSelect';
+import { ownTimingPath, TimingButton } from '../components/TimingDetails';
 import {
   EmptyState,
   ErrorState,
@@ -130,6 +133,19 @@ function EnrollmentCard({ item, list }: { item: MyEnrollment; list: boolean }) {
           <p className="text-sm text-muted">
             {course.instructorName} · inscription le {formatDate(item.enrolledAt)}
           </p>
+          <HoursAndPrice
+            title={course.title}
+            billing={item.billing}
+            seconds={item.totalSeconds}
+            finalSeconds={state.finalSeconds}
+          >
+            {!item.suspended && (
+              <div className="mt-1 -ml-3 flex flex-wrap">
+                <TimingButton path={ownTimingPath(course.slug)} title={course.title} />
+                <PaymentsButton path={ownPaymentsPath(course.slug)} title={course.title} />
+              </div>
+            )}
+          </HoursAndPrice>
           {!state.completedAt && item.nextLessonTitle && (
             <p className="line-clamp-1 text-sm">
               <span className="text-muted">Prochaine leçon : </span>
@@ -224,6 +240,8 @@ export function MyLearningPage() {
     getNextPageParam: (last) =>
       last.page * last.pageSize < last.total ? last.page + 1 : undefined,
     placeholderData: keepPreviousData,
+    // Au retour d'une leçon, les temps affichés sont relus.
+    refetchOnMount: 'always',
   });
   const loadMore = () => {
     if (query.hasNextPage && !query.isFetching) void query.fetchNextPage();
