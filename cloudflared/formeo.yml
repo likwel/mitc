@@ -1,0 +1,12 @@
+# Tunnel nommé « formeo » : https://formeo.serasera.net vers le serveur de développement.
+# Lancement : npm run tunnel (voir README, « Adresse fixe avec Cloudflare Tunnel »).
+# Aucun secret ici : les identifiants du tunnel restent dans ~/.cloudflared/.
+tunnel: formeo
+# HTTP/2 sur le port 443 : passe là où QUIC (UDP) est bloqué.
+protocol: http2
+
+ingress:
+  - hostname: formeo.serasera.net
+    service: http://localhost:5180
+  # Obligatoire en dernier : tout autre nom est refusé.
+  - service: http_status:404

@@ -19,7 +19,10 @@ export default defineConfig(({ mode }) => {
       proxy: {
         '/api': { target: `http://127.0.0.1:${apiPort}`, changeOrigin: true, ws: true },
       },
-      allowedHosts: ['indiana-wayne-predictions-george.trycloudflare.com'],
+      allowedHosts: [
+        'formeo.serasera.net',
+        'crossing-stability-mix-headquarters.trycloudflare.com',
+      ],
     },
     test: { environment: 'jsdom', setupFiles: ['./src/test/setup.ts'], css: false },
   };

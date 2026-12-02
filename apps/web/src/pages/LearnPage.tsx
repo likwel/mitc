@@ -14,6 +14,7 @@ import {
   CircleCheck,
   CirclePause,
   List,
+  FileSpreadsheet,
   NotebookPen,
   Play,
   Video as VideoIcon,
@@ -426,7 +427,7 @@ export function LearnPage() {
           aria-label="Programme"
           className={`fixed top-16 bottom-0 left-0 z-20 w-[min(20rem,85vw)] overflow-y-auto border-r border-line bg-surface transition-[translate,visibility] duration-300 ease-out-soft lg:visible lg:sticky lg:h-[calc(100dvh-4rem)] lg:w-84 lg:shrink-0 lg:translate-x-0 ${menuOpen ? 'visible translate-x-0' : 'invisible -translate-x-full'}`}
         >
-          <div className="border-b border-line px-4 py-2">
+          <div className="flex flex-wrap items-center gap-x-1 border-b border-line px-4 py-2">
             <button
               type="button"
               className="btn btn-ghost btn-sm -ml-3"
@@ -437,6 +438,17 @@ export function LearnPage() {
             >
               <NotebookPen className="size-4" aria-hidden /> Mes notes
             </button>
+            {outline.files.map((file) => (
+              <a
+                key={file.name}
+                href={`/api/courses/${encodeURIComponent(slug)}/files/${encodeURIComponent(file.name)}`}
+                download
+                title={file.description}
+                className="btn btn-ghost btn-sm"
+              >
+                <FileSpreadsheet className="size-4" aria-hidden /> {file.title}
+              </a>
+            ))}
           </div>
           {outline.modules.map((module, i) => {
             const done = module.lessons.filter((l) => l.completed).length;

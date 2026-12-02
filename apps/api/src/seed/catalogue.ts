@@ -22,6 +22,7 @@ import { datascienceExamples } from './exemples/data-science.js';
 import type { DomainExamples, Example } from './exemples/format.js';
 import { genaiExamples } from './exemples/ia-generative.js';
 import { webExamples } from './exemples/web.js';
+import { courseFiles, courseFileUrl } from '../features/resources/resources.js';
 import { detailedModule } from './modules.js';
 import { parseNotions, questionsFrom } from './questions.js';
 import {
@@ -94,11 +95,35 @@ function kitContent({ intro, files, preview, explain }: Example, exercise: strin
 const basicExample = ([, , example, exercise]: Chapter) =>
   `## Exemple\n\n${example}\n\n## À vous de jouer\n\n${exercise}`;
 
-/** Contenu de la leçon « Exemple » d'un chapitre. */
-function exampleContent(formation: Formation, index: number): string {
+/** Ce que chaque chapitre fait du classeur de la formation, quand elle en a un. */
+const workbookUse = [
+  'Pour ce chapitre : **ventes**, **produits** et **clients** (les données du cours, et le tableau croisé dynamique à construire), puis **Ex 1.1**, **Ex 1.2** et **Ex 1.3**, les trois exercices d’application. Le module 1 de **Résultats attendus** permet de vérifier chaque réponse.',
+  'Pour ce chapitre : exportez **ventes**, **produits** et **clients** en CSV (UTF-8) et chargez-les comme tables dans PostgreSQL ou MySQL. Le module 2 de **Résultats attendus** donne la réponse de chaque requête.',
+  'Pour ce chapitre : importez **ventes**, **produits**, **clients** et **calendrier** dans Power BI, puis reliez-les. Le module 3 de **Résultats attendus** donne les valeurs que vos mesures doivent afficher.',
+  'Pour ce chapitre : la feuille **ventes_brutes**, exportée en CSV (séparateur « ; », UTF-8), est le fichier d’entrée de votre job. Le module 4 de **Résultats attendus** compte les lignes à rejeter ou à corriger.',
+  'Pour ce chapitre : toutes les données (**ventes**, **produits**, **clients**, **calendrier**, **ventes_brutes**), la trame de la feuille **Projet** et les repères chiffrés du module 5 de **Résultats attendus**.',
+];
+
+/** Lien vers le classeur d'exercices, en tête de l'exemple, pour les formations qui en ont un. */
+function workbookNote(formation: Formation, index: number): string {
+  const slug = slugify(formation.title);
+  const [file] = courseFiles(slug);
+  const use = workbookUse[index];
+  if (!file || !use) return '';
+  return `## Classeur d’exercices\n\n[Télécharger : ${file.title}](${courseFileUrl(slug, file.name)})\n\n${use} La feuille **Lisez-moi** en donne le mode d’emploi.`;
+}
+
+/** Leçon « Exemple » d'un chapitre sans le classeur : le texte généré auparavant. */
+function exampleBase(formation: Formation, index: number): string {
   const chapter = chapters[formation.domain][formation.level][index]!;
   const kit = examples[formation.domain][formation.level]?.[index];
   return kit ? kitContent(kit, chapter[3]) : basicExample(chapter);
+}
+
+/** Contenu de la leçon « Exemple » d'un chapitre. */
+function exampleContent(formation: Formation, index: number): string {
+  const note = workbookNote(formation, index);
+  return note ? `${note}\n\n${exampleBase(formation, index)}` : exampleBase(formation, index);
 }
 
 const FORMER_TEST_TEXT = 'Il faut au moins **70 %** de bonnes réponses pour valider ce test.';
@@ -429,6 +454,30 @@ async function upgradeChapters(db: PrismaClient, formation: Formation, courseId:
 }
 
 /**
+ * Ajoute le lien du classeur d'exercices à l'exemple de chaque chapitre, tant que celui-ci est
+ * resté tel qu'il avait été généré sans lui.
+ */
+async function attachFiles(db: PrismaClient, formation: Formation, courseId: number) {
+  let attached = 0;
+  for (const [index, [title]] of formation.themes.entries()) {
+    if (!workbookNote(formation, index)) continue;
+    const { count } = await db.lesson.updateMany({
+      where: {
+        module: { courseId, title },
+        title: `Exemple : ${title}`,
+        content: exampleBase(formation, index),
+      },
+      data: { content: exampleContent(formation, index) },
+    });
+    attached += count;
+  }
+  if (attached) {
+    await db.course.update({ where: { id: courseId }, data: { updatedAt: new Date() } });
+  }
+  return attached;
+}
+
+/**
  * Ajoute les ateliers d'un module développé depuis, si ses leçons sont restées telles qu'elles
  * avaient été générées. Les leçons existantes sont conservées, avec la progression acquise.
  */
@@ -498,6 +547,7 @@ export async function importCatalogue(db: PrismaClient, instructorId: number) {
   let upgradedExamples = 0;
   let upgradedTests = 0;
   let developed = 0;
+  let attached = 0;
   for (const [order, formation] of formations.entries()) {
     const slug = slugify(formation.title);
     const existing = await db.course.findUnique({ where: { slug }, select: { id: true } });
@@ -508,6 +558,7 @@ export async function importCatalogue(db: PrismaClient, instructorId: number) {
       upgradedExamples += upgraded.examplesDone;
       upgradedTests += upgraded.testsDone;
       developed += await developModules(db, formation, existing.id);
+      attached += await attachFiles(db, formation, existing.id);
       continue;
     }
     const category = domains[formation.domain];
@@ -552,5 +603,6 @@ export async function importCatalogue(db: PrismaClient, instructorId: number) {
     examples: upgradedExamples,
     tests: upgradedTests,
     developed,
+    files: attached,
   };
 }

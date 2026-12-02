@@ -20,6 +20,7 @@ import {
 import { assertOpen } from '../catalog/visibility.js';
 import { normalize } from '../../lib/text.js';
 import { billingInclude } from '../payments/followed.js';
+import { courseFiles } from '../resources/resources.js';
 import { totalSeconds } from '../study/session.js';
 import { enrollmentState, lockEnrollment, stateFrom, syncCompletion } from './progress.js';
 
@@ -128,6 +129,7 @@ export async function learnOutline(slug: string, userId: number): Promise<LearnO
       title: course.title,
       certificateEnabled: course.certificateEnabled,
     },
+    files: courseFiles(course.slug),
     enrollmentId: enrollment.id,
     modules: publicModules(course).map((module) => ({
       ...module,

@@ -344,8 +344,18 @@ export interface InvitationPreview {
   folderId: number | null;
 }
 
+/** Fichier à télécharger pour suivre une formation. */
+export interface CourseFile {
+  /** Nom du fichier, aussi son adresse : /courses/<formation>/files/<nom>. */
+  name: string;
+  title: string;
+  description: string;
+}
+
 export interface LearnOutline {
   course: { id: number; slug: string; title: string; certificateEnabled: boolean };
+  /** Classeurs et autres fichiers de la formation, s'il y en a. */
+  files: CourseFile[];
   enrollmentId: number;
   modules: (Omit<ModuleOutline, 'lessons'> & {
     lessons: (LessonOutline & { completed: boolean })[];

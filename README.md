@@ -154,6 +154,31 @@ les ateliers à une base existante, seulement si les leçons du module n'ont pas
 la progression est conservée. Les exemples de ces textes n'ont pas tous été exécutés : à faire
 relire par un formateur.
 
+### Classeurs d'exercices (fichiers Excel)
+
+Une formation peut proposer un fichier à télécharger. **Data Analyst : Excel, SQL, Power BI et
+Talend** (débutant) a son classeur `data-analyst-debutant.xlsx` : lien « Classeur d'exercices
+(Excel) » en tête du lecteur, et lien dans l'exemple de chaque chapitre, avec les feuilles à
+utiliser. Il est construit par l'API à la demande (jamais enregistré, identique à chaque
+téléchargement) et réservé aux inscrits, au formateur et aux administrateurs :
+`GET /api/courses/<formation>/files/<fichier>`.
+
+| Feuille                         | Pour                                                                                                     |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `ventes`, `produits`, `clients` | Tableaux nommés (`ventes[montant]`) : 1 150 ventes de janvier à septembre 2026, 14 produits, 160 clients |
+| `calendrier`                    | Table de dates pour Power BI (une ligne par jour)                                                        |
+| `ventes_brutes`                 | Fichier à nettoyer (Power Query, Talend) : 8 types de défauts, chacun compté                             |
+| `Ex 1.1`, `Ex 1.2`, `Ex 1.3`    | Les trois exercices d'Excel du cours                                                                     |
+| `Résultats attendus`            | Réponse et méthode de chaque exercice des cinq modules, avec le tableau croisé attendu                   |
+| `Projet`                        | Trame du mini-projet et liste de contrôle                                                                |
+
+Les données sont fictives. Elles racontent l'histoire du mini-projet : les ventes du 3ᵉ trimestre
+baissent, et Toamasina (rupture de café) porte l'essentiel de la baisse. Les formules de
+« Résultats attendus » sont écrites en anglais dans le fichier (Excel les affiche dans sa langue)
+avec leur résultat enregistré. Le code est dans `apps/api/src/features/resources/` ; ajouter un
+classeur à une autre formation : le déclarer dans `resources.ts` et son lien dans `catalogue.ts`.
+`npm run db:catalogue` ajoute le lien aux exemples restés tels que générés.
+
 ### Exemples : Aperçu, Code et fichiers
 
 Les exemples avec du code sont dans `apps/api/src/seed/exemples/`. Chacun donne les fichiers,
@@ -332,9 +357,85 @@ npm run mail:test -- votre@adresse
 
 ### Essayer avec un tunnel
 
-`cloudflared tunnel --url http://localhost:5180` donne une adresse en HTTPS, nécessaire à la
-caméra sur un autre appareil. Elle change à chaque lancement : l'ajouter à
-`server.allowedHosts` dans `apps/web/vite.config.ts` (ou y mettre `'.trycloudflare.com'`).
+Un tunnel donne une adresse en HTTPS, nécessaire à la caméra sur un autre appareil. Dans les deux
+cas, `npm run dev` doit tourner dans un autre terminal.
+
+**Adresse provisoire** (sans compte Cloudflare, elle change à chaque lancement) :
+
+```bash
+npm run tunnel:rapide   # cloudflared tunnel --protocol http2 --url http://localhost:5180
+```
+
+Ajouter l'adresse affichée à `server.allowedHosts` dans `apps/web/vite.config.ts`.
+
+### Adresse fixe avec Cloudflare Tunnel : https://formeo.serasera.net
+
+> **Avant de mettre en ligne.** Sur `npm run dev`, la page de connexion propose la **connexion en
+> un clic aux comptes de démonstration, administrateur compris**, et leur mot de passe `formeo123`
+> est écrit dans ce dépôt. À une adresse fixe, n'importe qui peut donc tout administrer. Protéger
+> l'adresse avec Cloudflare Access (ci-dessous) **avant** de lancer le tunnel, ou changer ces mots
+> de passe et ne servir que la version construite (`npm run build && npm start`, port 4100).
+
+La configuration est dans `cloudflared/formeo.yml` (déjà prête, sans secret) et le nom d'hôte est
+déjà dans `allowedHosts`. Le domaine `serasera.net` doit être géré par Cloudflare.
+
+**1. Une seule fois, sur l'ordinateur qui héberge Formeo :**
+
+```bash
+cloudflared tunnel login                 # ouvre le navigateur : choisir serasera.net
+cloudflared tunnel create formeo         # identifiants dans ~/.cloudflared/<identifiant>.json
+cloudflared tunnel route dns formeo formeo.serasera.net
+```
+
+Si la dernière commande répond qu'un enregistrement existe déjà : le vérifier dans
+dash.cloudflare.com → `serasera.net` → **DNS** → **Records** (nom `formeo`). S'il ne sert à rien
+d'autre, le supprimer et relancer, ou forcer le remplacement :
+
+```bash
+cloudflared tunnel route dns --overwrite-dns formeo formeo.serasera.net
+```
+
+**2. À chaque utilisation :**
+
+```bash
+npm run dev       # terminal 1
+npm run tunnel    # terminal 2 : cloudflared tunnel --config cloudflared/formeo.yml --protocol http2 run
+```
+
+Contrôles utiles :
+
+```bash
+cloudflared tunnel --config cloudflared/formeo.yml ingress validate   # la configuration
+cloudflared tunnel info formeo                                        # les connexions ouvertes
+```
+
+**3. Dans `.env`**, puis relancer `npm run dev` :
+
+```bash
+APP_URL=https://formeo.serasera.net   # adresse écrite dans les e-mails d'invitation
+TRUST_PROXY=1                         # la limite des essais de connexion suit chaque visiteur
+```
+
+**4. Protéger l'accès (dash.cloudflare.com, recommandé).** Les libellés peuvent varier un peu :
+
+1. **Zero Trust** → **Access controls** → **Applications** → **Create new application**.
+2. Choisir **Self-hosted** (ou « Self-hosted and private »).
+3. Nom `Formeo` ; adresse publique : sous-domaine `formeo`, domaine `serasera.net`.
+4. Ajouter une règle **Allow** : **Include** → **Emails**, la liste des personnes autorisées.
+5. Enregistrer. Chaque visiteur reçoit alors un code par e-mail avant de voir le site ; les
+   personnes invitées à un dossier doivent aussi être dans la liste.
+
+**Variante : tunnel géré depuis le tableau de bord** (à la place de l'étape 1, sans fichier) :
+
+1. **Networking** → **Tunnels** → **Create Tunnel**, nom `formeo`.
+2. **Setup Environment** : Linux, puis copier la commande qui contient le jeton.
+3. Dans le tunnel, **Routes** → **Add route** → **Published application** : **Hostname**
+   `formeo` + `serasera.net`, **Service URL** `http://localhost:5180`, **Add route**. Vérifier
+   ensuite dans **DNS** que `formeo` pointe vers `<identifiant>.cfargotunnel.com`.
+4. Lancer `cloudflared tunnel --protocol http2 run --token <JETON>`. Le jeton est un secret : ne
+   pas le mettre dans le dépôt.
+
+Choisir l'une des deux méthodes, pas les deux.
 
 Points à prévoir en production :
 

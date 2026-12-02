@@ -10,3 +10,7 @@ apps/api/src/generated/
 
 # Sauvegardes locales de la base (données personnelles)
 backups/
+
+# Identifiants de tunnel Cloudflare : jamais dans le dépôt
+cloudflared/*.json
+cloudflared/*.pem

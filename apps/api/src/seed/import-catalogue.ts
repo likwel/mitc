@@ -21,7 +21,8 @@ try {
       `Catalogue : ${result.created} formation(s) ajoutée(s), ${result.skipped} déjà présente(s), ` +
         `${result.enriched} chapitre(s) complété(s), ${result.lessons} cours ajouté(s) ou actualisé(s), ` +
         `${result.examples} exemple(s) et ${result.tests} test(s) mis à niveau, ` +
-        `${result.developed} module(s) développé(s) en ateliers.`,
+        `${result.developed} module(s) développé(s) en ateliers, ` +
+        `${result.files} exemple(s) reliés à leur classeur.`,
     );
   }
 } finally {
