@@ -525,8 +525,35 @@ export interface LessonTime {
   seconds: number;
 }
 
+/** Une durée modifiée par l'administration. */
+export interface SessionCorrection {
+  id: number;
+  beforeSeconds: number;
+  afterSeconds: number;
+  reason: string;
+  authorName: string | null;
+  createdAt: string;
+}
+
+/** Une séance : du début du suivi à la pause ou au départ. */
+export interface TimedSession {
+  id: number;
+  startedAt: string;
+  endedAt: string;
+  seconds: number;
+  /** L'apprenant a été dans la visio pendant la séance (connu depuis la mise à jour). */
+  inCall: boolean;
+  running: boolean;
+  /** Séance ajoutée par un administrateur : la dernière entrée de « corrections » la décrit. */
+  manual: boolean;
+  /** De la plus récente à la plus ancienne. */
+  corrections: SessionCorrection[];
+}
+
 /** Le temps d'une inscription : total, final, détail par leçon et journal des étapes. */
 export interface StudyTiming {
+  /** Leçons de la formation, dans l'ordre du programme. */
+  program: { lessonId: number; title: string; moduleTitle: string }[];
   totalSeconds: number;
   finalSeconds: number | null;
   completedAt: string | null;
@@ -536,6 +563,9 @@ export interface StudyTiming {
   /** Étapes les plus récentes d'abord. */
   steps: StudyStepItem[];
   stepCount: number;
+  /** Séances les plus récentes d'abord. */
+  sessions: TimedSession[];
+  sessionCount: number;
 }
 
 export interface NotificationItem {
@@ -583,7 +613,7 @@ export interface LearnerList {
 }
 
 export interface IceServer {
-  urls: string;
+  urls: string | string[];
   username?: string;
   credential?: string;
 }

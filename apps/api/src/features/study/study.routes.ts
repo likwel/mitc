@@ -1,8 +1,15 @@
-import { studyPingSchema, studyStopSchema } from '@formeo/shared';
+import {
+  sessionCorrectionSchema,
+  sessionCreateSchema,
+  studyPingSchema,
+  studyStopSchema,
+} from '@formeo/shared';
 import { Router } from 'express';
 import { parse, parseId } from '../../lib/validate.js';
 import { requireLearner, requireRole, requireUser } from '../../middleware/auth.js';
 import {
+  correctSession,
+  createSession,
   keepStudying,
   learnerTiming,
   listLearners,
@@ -38,6 +45,29 @@ export function studyRouter() {
   });
   router.get('/learners/:id/timing', teaching, async (req, res) => {
     res.json(await learnerTiming(requireUser(res), parseId(req.params.id)));
+  });
+
+  /** Ajouter ou modifier une séance change le montant facturé : réservé aux administrateurs. */
+  router.post('/learners/:id/sessions', requireRole('ADMIN'), async (req, res) => {
+    res
+      .status(201)
+      .json(
+        await createSession(
+          requireUser(res),
+          parseId(req.params.id),
+          parse(sessionCreateSchema, req.body),
+        ),
+      );
+  });
+  router.patch('/learners/:id/sessions/:sessionId', requireRole('ADMIN'), async (req, res) => {
+    res.json(
+      await correctSession(
+        requireUser(res),
+        parseId(req.params.id),
+        parseId(req.params.sessionId),
+        parse(sessionCorrectionSchema, req.body),
+      ),
+    );
   });
 
   return router;

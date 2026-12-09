@@ -29,6 +29,7 @@ import {
   classroomOutline,
   findCall,
 } from './calls.service.js';
+import { iceServers } from './ice.js';
 import { resumePosition, savePosition } from './position.service.js';
 import * as rooms from './rooms.js';
 import { issueTicket } from './socket.js';
@@ -74,7 +75,9 @@ export function callsRouter() {
   const router = Router();
 
   router.get('/:id', async (req, res) => {
-    res.json((await callOf(req, res)).info);
+    const { info } = await callOf(req, res);
+    // Les identifiants du relais ne sont donnés qu'aux participants de l'appel.
+    res.json({ ...info, iceServers: await iceServers() });
   });
 
   /** Droit d'entrée du canal en direct (voir socket.ts). */

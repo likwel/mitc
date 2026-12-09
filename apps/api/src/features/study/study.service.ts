@@ -1,12 +1,20 @@
-import type { LearnerList, StudyState, StudyTiming, User } from '@formeo/shared';
+import type {
+  LearnerList,
+  SessionCorrectionInput,
+  SessionCreateInput,
+  StudyState,
+  StudyTiming,
+  User,
+} from '@formeo/shared';
 import { db, type Tx } from '../../db.js';
 import { avatarUrl } from '../../lib/avatar.js';
 import { forbidden, notFound } from '../../lib/errors.js';
-import { broadcast } from '../calls/rooms.js';
+import { broadcast, isMember } from '../calls/rooms.js';
 import { assertOpen } from '../catalog/visibility.js';
 import { notify } from '../notifications/notifications.service.js';
 import { billingOf } from '../payments/balance.js';
 import { billingInclude, followedFrom } from '../payments/followed.js';
+import { addSession, applyCorrection } from './correction.js';
 import { followedBy } from './followed.js';
 import { isRunning, runningSession, sessionEnd, totalSeconds } from './session.js';
 import { closeSteps, followStep, openStep, timingOf } from './steps.js';
@@ -82,6 +90,46 @@ export async function learnerTiming(user: User, enrollmentId: number): Promise<S
   return timingOf(db, enrollment.id);
 }
 
+/** Change le temps d'un apprenant ; en salle, son chronomètre le montre aussitôt. */
+async function changeTime(
+  user: User,
+  enrollmentId: number,
+  change: (tx: Tx) => Promise<void>,
+): Promise<StudyTiming> {
+  const enrollment = await db.enrollment.findFirst({
+    where: { id: enrollmentId, ...followedBy(user) },
+    select: {
+      id: true,
+      userId: true,
+      courseId: true,
+      course: { select: { instructorId: true } },
+    },
+  });
+  if (!enrollment) throw notFound('Apprenant introuvable.');
+  const state = await db.$transaction(async (tx) => {
+    await change(tx);
+    return stateOf(tx, enrollment.id);
+  });
+  const { id, courseId, course, userId } = enrollment;
+  share({ id, courseId, instructorId: course.instructorId }, userId, state);
+  return timingOf(db, id);
+}
+
+/** Un administrateur modifie la durée d'une séance. */
+export const correctSession = (
+  user: User,
+  enrollmentId: number,
+  sessionId: number,
+  input: SessionCorrectionInput,
+) =>
+  changeTime(user, enrollmentId, (tx) =>
+    applyCorrection(tx, enrollmentId, sessionId, input, user.id),
+  );
+
+/** Un administrateur ajoute une séance passée. */
+export const createSession = (user: User, enrollmentId: number, input: SessionCreateInput) =>
+  changeTime(user, enrollmentId, (tx) => addSession(tx, enrollmentId, input, user.id));
+
 /** Verrou de ligne : deux onglets ouverts partagent la même séance. */
 const lock = (tx: Tx, enrollmentId: number) =>
   tx.$queryRaw`SELECT id FROM enrollments WHERE id = ${enrollmentId} FOR UPDATE`;
@@ -139,11 +187,13 @@ export async function keepStudying(
         })
       : null;
 
+    // Présent dans la visio à ce signal : la séance en garde la marque.
+    const inCall = isMember(enrollment.courseId, userId) || undefined;
     if (latest && isRunning(latest, now)) {
       await countChapter(tx, latest, now);
       await tx.studySession.update({
         where: { id: latest.id },
-        data: { lastSeenAt: now, moduleId: lesson?.moduleId },
+        data: { lastSeenAt: now, moduleId: lesson?.moduleId, inCall },
       });
       await followStep(tx, latest, lesson, now);
     } else {
@@ -158,6 +208,7 @@ export async function keepStudying(
           startedAt: now,
           lastSeenAt: now,
           moduleId: lesson?.moduleId ?? latest?.moduleId,
+          inCall,
         },
       });
       if (lesson) await openStep(tx, session.id, lesson, now, now);

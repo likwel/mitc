@@ -16,7 +16,8 @@
     "db:seed": "tsx src/seed/seed.ts",
     "db:catalogue": "tsx src/seed/import-catalogue.ts",
     "db:studio": "prisma studio",
-    "mail:test": "tsx src/mail-test.ts"
+    "mail:test": "tsx src/mail-test.ts",
+    "turn:test": "tsx src/turn-test.ts"
   },
   "dependencies": {
     "@formeo/shared": "*",

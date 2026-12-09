@@ -15,6 +15,9 @@ export default defineConfig({
       NODE_ENV: 'test',
       DATABASE_URL,
       JWT_SECRET: 'secret-de-test-uniquement-0123456789abcdef',
+      // Les réglages du poste (.env) ne doivent pas changer le résultat des tests.
+      APP_URL: 'http://localhost:5180',
+      TRUST_PROXY: '0',
       // Aucun test n'envoie d'e-mail réel, quel que soit le fichier .env.
       SMTP_URL: '',
       SMTP_HOST: '',

@@ -83,6 +83,7 @@ model User {
   recordedPayments  LearnerPayment[] @relation("PaymentAuthor")
   cancelledPayments LearnerPayment[] @relation("PaymentCanceller")
   workPositions     WorkPosition[]
+  timeCorrections   StudyCorrection[] @relation("CorrectionAuthor")
 
   @@map("users")
 }
@@ -409,10 +410,32 @@ model StudySession {
   moduleId     Int?        @map("module_id")
   /// Arrêt demandé par le bouton de pause.
   paused       Boolean     @default(false)
+  /// L'apprenant a été dans la visio pendant cette séance.
+  inCall       Boolean     @default(false) @map("in_call")
+  /// Séance saisie par un administrateur : sa première correction part de zéro.
+  manual       Boolean     @default(false)
   steps        StudyStep[]
+  corrections  StudyCorrection[]
 
   @@index([enrollmentId, startedAt])
   @@map("study_sessions")
+}
+
+/// Durée d'une séance modifiée par un administrateur : le temps facturé change, la trace reste.
+model StudyCorrection {
+  id            Int          @id @default(autoincrement())
+  session       StudySession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  sessionId     Int          @map("session_id")
+  beforeSeconds Int          @map("before_seconds")
+  afterSeconds  Int          @map("after_seconds")
+  reason        String
+  author        User?        @relation("CorrectionAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  authorId      Int?         @map("author_id")
+  createdAt     DateTime     @default(now()) @map("created_at")
+
+  @@index([sessionId])
+  @@index([authorId])
+  @@map("study_corrections")
 }
 
 enum StepExit {

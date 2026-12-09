@@ -1,4 +1,5 @@
 import { Outlet, ScrollRestoration, useLocation } from 'react-router';
+import { CallProvider } from './CallHost';
 import { Footer } from './Footer';
 import { Header } from './Header';
 import { LogoMark } from './Logo';
@@ -8,7 +9,9 @@ import { ProfileProvider } from './Profile';
 export function RootLayout() {
   return (
     <ProfileProvider>
-      <Outlet />
+      <CallProvider>
+        <Outlet />
+      </CallProvider>
       <NotificationWatcher />
       {/* Toutes les pages chargées directement ont la même clé « default » : on les
           distingue par leur adresse, sinon l'une reprend le défilement de l'autre. */}

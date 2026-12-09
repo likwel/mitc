@@ -18,6 +18,9 @@ const schema = z.object({
   TURN_URL: z.string().optional(),
   TURN_USERNAME: z.string().optional(),
   TURN_CREDENTIAL: z.string().optional(),
+  /** Relais géré de Cloudflare (Realtime > TURN Server) : identifiant et secret de la clé. */
+  CLOUDFLARE_TURN_KEY_ID: z.string().trim().optional(),
+  CLOUDFLARE_TURN_KEY_API_TOKEN: z.string().trim().optional(),
   /** Serveur d'e-mail pour les invitations (« smtp://compte:motdepasse@serveur:587 »). */
   SMTP_URL: z.string().optional(),
   /** Plus simple que SMTP_URL : un mot de passe n'a pas à être encodé. */
@@ -43,6 +46,12 @@ const env = parsed.data;
 if (env.NODE_ENV === 'production' && (env.SMTP_URL || env.SMTP_HOST) && !env.APP_URL) {
   throw new Error('Configuration invalide : APP_URL est nécessaire pour envoyer des e-mails.');
 }
+// La moitié d'une clé ne sert à rien : mieux vaut le dire au démarrage.
+if (!env.CLOUDFLARE_TURN_KEY_ID !== !env.CLOUDFLARE_TURN_KEY_API_TOKEN) {
+  throw new Error(
+    'Configuration invalide : CLOUDFLARE_TURN_KEY_ID et CLOUDFLARE_TURN_KEY_API_TOKEN vont ensemble.',
+  );
+}
 const localSite = `http://localhost:${env.NODE_ENV === 'production' ? env.API_PORT : 5180}`;
 
 export const config = {
@@ -67,6 +76,11 @@ export const config = {
       : null,
   mailFrom: env.MAIL_FROM,
   appUrl: (env.APP_URL ?? localSite).replace(/\/+$/, ''),
+  // Jamais pendant les tests : ils ne doivent pas appeler Cloudflare.
+  cloudflareTurn:
+    env.NODE_ENV !== 'test' && env.CLOUDFLARE_TURN_KEY_ID && env.CLOUDFLARE_TURN_KEY_API_TOKEN
+      ? { keyId: env.CLOUDFLARE_TURN_KEY_ID, apiToken: env.CLOUDFLARE_TURN_KEY_API_TOKEN }
+      : null,
   iceServers: [
     ...(env.STUN_URL ? [{ urls: env.STUN_URL }] : []),
     // Plusieurs adresses possibles, séparées par des virgules (UDP, TCP, TLS).

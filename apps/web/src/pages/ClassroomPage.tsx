@@ -26,7 +26,8 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { CallChat } from '../components/CallChat';
-import { CallPanel, companions, useCall } from '../components/CallRoom';
+import { useCall } from '../components/CallHost';
+import { CallPanel, companions } from '../components/CallRoom';
 import { useConfirm } from '../components/ConfirmDialog';
 import { ChapterTimeAlert } from '../components/ChapterTimeAlert';
 import { ClassroomBar } from '../components/ClassroomBar';
@@ -45,7 +46,6 @@ import { useToast } from '../components/Toast';
 import { ErrorState, SegmentedTabs, Spinner } from '../components/ui';
 import { Whiteboard } from '../components/Whiteboard';
 import { api } from '../lib/api';
-import { useCallAlerts } from '../lib/call-alerts';
 import { chapterEstimate } from '../lib/chronology';
 import { useClassroomQuiz } from '../lib/classroom-quiz';
 import { useCourseInfo } from '../lib/course-info';
@@ -115,7 +115,6 @@ function Classroom({
   const [sections, setSections] = useState<string[]>([]);
   const [jump, setJump] = useState<{ index: number; nonce: number } | null>(null);
   const call = useCall(info);
-  useCallAlerts(call);
   const { room, me } = call;
   const connected = call.state?.status === 'connected';
   /** Faux seulement en groupe, sans la main : la page se regarde. */
@@ -129,6 +128,11 @@ function Classroom({
   useSeenAlerts(info.enrollmentId);
   const watched = useLearnerClock(info.enrollmentId, !learner, call.state?.study);
   const clock = learner ? session : watched;
+  // Revenu dans la salle alors que l'appel continue : le temps reprend, comme en rejoignant.
+  const returning = useRef(call.live);
+  useEffect(() => {
+    if (learner && returning.current) session.resume();
+  }, []);
   // Le chapitre chronométré est celui de l'apprenant.
   const chapterIndex = modules.findIndex((m) => m.id === clock.moduleId);
   const chapter = chapterIndex >= 0 ? chapterEstimate(modules[chapterIndex]!) : undefined;

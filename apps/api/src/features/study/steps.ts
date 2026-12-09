@@ -62,7 +62,13 @@ export async function timingOf(tx: Tx, enrollmentId: number): Promise<StudyTimin
   });
   const sessions = await tx.studySession.findMany({
     where: { enrollmentId },
-    include: { steps: true },
+    include: {
+      steps: true,
+      corrections: {
+        include: { author: { select: { name: true } } },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      },
+    },
   });
   const program = await tx.lesson.findMany({
     where: { module: { courseId: enrollment.courseId } },
@@ -128,7 +134,37 @@ export async function timingOf(tx: Tx, enrollmentId: number): Promise<StudyTimin
     seconds: Math.floor(step.milliseconds / 1000),
     exit: step.exit,
   }));
+  const recent = [...sessions]
+    .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime() || b.id - a.id)
+    .slice(0, JOURNAL_SIZE)
+    .map((session) => {
+      const end = sessionEnd(session, now);
+      return {
+        id: session.id,
+        startedAt: session.startedAt.toISOString(),
+        endedAt: end.toISOString(),
+        seconds: Math.max(0, Math.floor((end.getTime() - session.startedAt.getTime()) / 1000)),
+        inCall: session.inCall,
+        manual: session.manual,
+        running: isRunning(session, now),
+        corrections: session.corrections.map((correction) => ({
+          id: correction.id,
+          beforeSeconds: correction.beforeSeconds,
+          afterSeconds: correction.afterSeconds,
+          reason: correction.reason,
+          authorName: correction.author?.name ?? null,
+          createdAt: correction.createdAt.toISOString(),
+        })),
+      };
+    });
   return {
+    program: program.map((lesson) => ({
+      lessonId: lesson.id,
+      title: lesson.title,
+      moduleTitle: lesson.module.title,
+    })),
+    sessions: recent,
+    sessionCount: sessions.length,
     totalSeconds: total,
     finalSeconds: enrollment.finalSeconds,
     completedAt: enrollment.completedAt?.toISOString() ?? null,

@@ -27,6 +27,7 @@
     "db:catalogue": "npm run db:catalogue -w @formeo/api --",
     "db:studio": "npm run db:studio -w @formeo/api",
     "mail:test": "npm run mail:test -w @formeo/api --",
+    "turn:test": "npm run turn:test -w @formeo/api",
     "tunnel": "cloudflared tunnel --config cloudflared/formeo.yml --protocol http2 run",
     "tunnel:rapide": "cloudflared tunnel --protocol http2 --url http://localhost:5180",
     "format": "prettier --write ."

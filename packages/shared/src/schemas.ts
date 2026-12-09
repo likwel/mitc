@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  MAX_SESSION_SECONDS,
   CALL_DECISIONS,
   COURSE_SORTS,
   ENROLLMENT_SORTS,
@@ -350,3 +351,28 @@ export type PositionInput = z.output<typeof positionSchema>;
 
 /** « En train d'écrire » dans la discussion. */
 export const typingSchema = z.object({ typing: z.boolean() });
+
+/** Nouvelle durée d'une séance, saisie par un administrateur. */
+export const sessionCorrectionSchema = z.object({
+  seconds: z
+    .number()
+    .int()
+    .min(0, 'Durée négative.')
+    .max(MAX_SESSION_SECONDS, 'Une séance dure 12 h au plus.'),
+  reason: text(3, 200),
+});
+export type SessionCorrectionInput = z.output<typeof sessionCorrectionSchema>;
+
+/** Séance ajoutée par un administrateur à un apprenant. */
+export const sessionCreateSchema = z.object({
+  startedAt: instant,
+  seconds: z
+    .number()
+    .int()
+    .min(60, 'Une séance dure au moins une minute.')
+    .max(MAX_SESSION_SECONDS, 'Une séance dure 12 h au plus.'),
+  /** Leçon travaillée : le temps est facturé à son chapitre. */
+  lessonId: z.number().int().positive(),
+  reason: text(3, 200),
+});
+export type SessionCreateInput = z.output<typeof sessionCreateSchema>;

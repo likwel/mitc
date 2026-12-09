@@ -1,5 +1,6 @@
 import type { CallDecision, CallInfo, CallParticipant } from '@formeo/shared';
 import {
+  AppWindow,
   Check,
   ChevronDown,
   Hand,
@@ -8,25 +9,27 @@ import {
   MicOff,
   MonitorUp,
   PhoneOff,
+  PictureInPicture2,
   Video,
   VideoOff,
   X,
   type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
-import { CallSession, CLOSED, type CallState, type CallStatus } from '../lib/call';
+import { useEffect, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
+import type { CallSession, CallState, CallStatus } from '../lib/call';
+import { useDevices, type Devices } from '../lib/devices';
+import { useDetach } from './detach';
+import { DeviceDialog, DeviceStatus, needsAttention } from './DeviceStatus';
 import { ProfileButton } from './Profile';
 import { useToast } from './Toast';
 import { Alert, Avatar } from './ui';
 
 function Screen({
   stream,
-  muted,
   label,
   className,
 }: {
   stream: MediaStream | undefined;
-  muted?: boolean;
   label: string;
   className: string;
 }) {
@@ -34,9 +37,16 @@ function Screen({
   useEffect(() => {
     if (ref.current) ref.current.srcObject = stream ?? null;
   }, [stream]);
-  return (
-    <video ref={ref} aria-label={label} autoPlay playsInline muted={muted} className={className} />
-  );
+  return <video ref={ref} aria-label={label} autoPlay playsInline muted className={className} />;
+}
+
+/** Le son d'une personne, à part de son image : détacher la vidéo ne le coupe pas. */
+export function Sound({ stream, name }: { stream: MediaStream | undefined; name: string }) {
+  const ref = useRef<HTMLAudioElement>(null);
+  useEffect(() => {
+    if (ref.current) ref.current.srcObject = stream ?? null;
+  }, [stream]);
+  return <audio ref={ref} aria-label={`Son de ${name}`} autoPlay />;
 }
 
 function Control({
@@ -79,27 +89,16 @@ const messages: Record<CallStatus, (peer: string) => string> = {
   full: () => 'La salle est complète.',
 };
 
-/** L'appel et son état, pour la salle de cours. */
-export function useCall(info: CallInfo) {
-  const [state, setState] = useState<CallState>();
-  const session = useRef<CallSession | null>(null);
-  // Quitter l'écran raccroche et éteint la caméra.
-  useEffect(() => () => session.current?.leave(), []);
-
-  const join = () => {
-    session.current?.leave();
-    const next = new CallSession(info, (value) => session.current === next && setState(value));
-    session.current = next;
-    void next.start();
-  };
-  const live = !!state && !CLOSED.includes(state.status);
+/** L'appel et son état, tels que la salle de cours les voit (voir `useCall`, dans CallHost). */
+export interface Call {
+  state: CallState | undefined;
+  live: boolean;
+  join: () => void;
+  session: MutableRefObject<CallSession | null>;
   /** Dans la salle : la page est partagée. */
-  const room = live && state.status !== 'lobby' ? state.room : null;
-  const me = room?.participants.find((p) => p.userId === room.self);
-  return { state, live, join, session, room, me };
+  room: CallState['room'];
+  me: CallParticipant | undefined;
 }
-
-export type Call = ReturnType<typeof useCall>;
 
 /** Présentation des autres participants dans les messages. */
 export function companions(call: Call, fallback: string): string {
@@ -356,6 +355,204 @@ function MicrophoneOff({ name }: { name: string }) {
   );
 }
 
+/** Les images : les autres en grand, la mienne en incrustation ou dans sa case. */
+export function Tiles({
+  info,
+  call,
+  detached,
+  children,
+}: {
+  info: CallInfo;
+  call: Call;
+  /** Détachée, la vidéo remplit la place qu'on lui donne. */
+  detached?: boolean;
+  /** Boutons posés sur l'image. */
+  children?: ReactNode;
+}) {
+  const { me } = call;
+  const state = call.state!;
+  const others = call.room?.participants.filter((p) => p.userId !== call.room!.self) ?? [];
+  const connected = state.status === 'connected';
+  const several = others.length > 1;
+  /** Mon image est visible des autres. */
+  const showing = state.sharing || (state.hasCamera && state.camera);
+  const myName = me?.name ?? 'Vous';
+  const frame = detached
+    ? `size-full auto-rows-[minmax(0,1fr)] ${several ? 'grid-cols-2 gap-0.5' : ''}`
+    : `mx-auto rounded-xl [&:fullscreen]:rounded-none ${
+        several
+          ? 'grid-cols-2 gap-0.5 max-lg:max-h-[28dvh] max-lg:overflow-y-auto'
+          : 'aspect-video max-lg:max-h-[20dvh] [&:fullscreen]:aspect-auto'
+      }`;
+  const tile = several && !detached ? 'aspect-video' : '';
+  return (
+    <div data-video className={`relative grid overflow-hidden bg-brand-950 ${frame}`}>
+      {others.map((p) => (
+        <figure key={p.userId} className={`relative min-h-0 ${tile}`}>
+          <Screen
+            stream={state.streams[p.userId]}
+            label={`Vidéo de ${p.name}`}
+            className={`size-full object-contain ${p.video && state.streams[p.userId] ? '' : 'invisible'}`}
+          />
+          {(!p.video || !state.streams[p.userId]) && connected && (
+            <Absent
+              name={p.name}
+              avatarUrl={p.avatarUrl}
+              reason={
+                p.away
+                  ? 'Reconnexion en cours'
+                  : p.video
+                    ? 'Image en cours de connexion'
+                    : 'Caméra désactivée'
+              }
+            />
+          )}
+          {!p.audio && <MicrophoneOff name={p.name} />}
+          {several && (
+            <figcaption className="absolute bottom-1 left-1 max-w-[90%] truncate rounded bg-black/60 px-1.5 text-xs font-semibold text-white">
+              {p.name}
+            </figcaption>
+          )}
+          {p.requesting && (
+            <span
+              role="img"
+              aria-label={`${p.name} lève la main`}
+              className="absolute top-1 left-1 flex size-8 animate-pop items-center justify-center rounded-full bg-amber-400 text-amber-950 shadow-lift"
+            >
+              <Hand className="size-4" aria-hidden />
+            </span>
+          )}
+        </figure>
+      ))}
+      {!connected && (
+        <p className="absolute inset-0 flex items-center justify-center p-4 text-center text-white">
+          {messages[state.status](info.peerName)}
+        </p>
+      )}
+      {/* À plusieurs, mon image a sa case ; à deux, elle reste en incrustation. */}
+      <figure
+        className={
+          several
+            ? `relative min-h-0 ${tile}`
+            : 'absolute right-2 bottom-2 aspect-video w-1/4 overflow-hidden rounded-lg border-2 border-white/70'
+        }
+      >
+        <Screen
+          stream={state.local}
+          label="Votre vidéo"
+          // L'écran partagé se lit à l'endroit ; la caméra, comme dans un miroir.
+          className={`size-full bg-brand-900 ${state.sharing ? '' : '-scale-x-100'} ${several ? 'object-contain' : 'object-cover'} ${showing ? '' : 'invisible'}`}
+        />
+        {!showing && (
+          <Absent
+            name={myName}
+            avatarUrl={me?.avatarUrl}
+            reason={state.hasCamera ? 'Votre caméra est désactivée' : 'Caméra indisponible'}
+            small={!several}
+          />
+        )}
+        {several && (
+          <figcaption className="absolute bottom-1 left-1 rounded bg-black/60 px-1.5 text-xs font-semibold text-white">
+            Vous
+          </figcaption>
+        )}
+      </figure>
+      {children}
+    </div>
+  );
+}
+
+/**
+ * Micro, caméra, partage, main, raccrocher. Détachée, la barre n'a pas le partage d'écran :
+ * le navigateur ne l'accorde qu'à un clic dans la page elle-même.
+ */
+export function Controls({
+  call,
+  detached,
+  onHangUp,
+}: {
+  call: Call;
+  detached?: boolean;
+  onHangUp?: () => void;
+}) {
+  const { me } = call;
+  const state = call.state!;
+  const notify = useToast();
+  return (
+    <div className={`flex justify-center ${detached ? 'shrink-0 gap-2 py-1.5' : 'gap-3'}`}>
+      <Control
+        label={state.microphone ? 'Couper le micro' : 'Activer le micro'}
+        icon={state.microphone ? Mic : MicOff}
+        active={!state.microphone}
+        disabled={!state.hasMicrophone}
+        onClick={() => call.session.current?.toggleMicrophone()}
+      />
+      <Control
+        label={state.camera ? 'Couper la caméra' : 'Activer la caméra'}
+        icon={state.camera ? Video : VideoOff}
+        active={!state.camera}
+        disabled={!state.hasCamera}
+        onClick={() => call.session.current?.toggleCamera()}
+      />
+      {!detached && (
+        <Control
+          label={state.sharing ? 'Arrêter le partage d’écran' : 'Partager mon écran'}
+          icon={MonitorUp}
+          active={state.sharing}
+          onClick={() => {
+            if (typeof navigator.mediaDevices?.getDisplayMedia === 'function') {
+              void call.session.current?.toggleScreen();
+            } else {
+              notify(
+                'Ce navigateur ne permet pas de partager l’écran (c’est le cas de la plupart des téléphones et tablettes). Utilisez un ordinateur.',
+                'info',
+              );
+            }
+          }}
+        />
+      )}
+      {me?.role === 'LEARNER' && <HandControl call={call} />}
+      <button
+        type="button"
+        aria-label="Raccrocher"
+        title="Raccrocher"
+        className="flex size-10 items-center justify-center rounded-full bg-red-700 text-white hover:bg-red-800 lg:size-12"
+        onClick={() => {
+          call.session.current?.leave();
+          onHangUp?.();
+        }}
+      >
+        <PhoneOff className="size-5" aria-hidden />
+      </button>
+    </div>
+  );
+}
+
+/** Bouton posé sur l'image. */
+function Overlay({
+  label,
+  title = label,
+  icon: Icon,
+  onClick,
+}: {
+  label: string;
+  title?: string;
+  icon: LucideIcon;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={title}
+      className="flex size-8 items-center justify-center rounded-lg bg-black/50 text-white hover:bg-black/70"
+      onClick={onClick}
+    >
+      <Icon className="size-4" aria-hidden />
+    </button>
+  );
+}
+
 /** Image, son, commandes et participants de la salle de cours. */
 export function CallPanel({
   info,
@@ -369,13 +566,35 @@ export function CallPanel({
   onJoin?: () => void;
   onHangUp?: () => void;
 }) {
-  const { state, live, me } = call;
-  const notify = useToast();
-  const video = useRef<HTMLDivElement>(null);
+  const { state, live } = call;
+  const stage = useRef<HTMLDivElement>(null);
+  const detach = useDetach();
+  // « Raccrocher » depuis la vidéo détachée prévient aussi cette page (chronomètre en pause).
+  const { hangUp } = detach;
+  useEffect(() => {
+    hangUp(onHangUp);
+    return () => hangUp(undefined);
+  }, [hangUp, onHangUp]);
+  // Autorisé dans le navigateur pendant l'appel : l'appareil le rejoint aussitôt.
+  const { devices, check, request } = useDevices(() => void call.session.current?.connectDevices());
+  // « Plus tard » vaut jusqu'à la prochaine ouverture de la salle.
+  const [postponed, setPostponed] = useState(false);
+  // Tous les navigateurs ne signalent pas une réponse à leur question : relire après l'appel.
+  useEffect(() => {
+    if (!live) void check();
+  }, [live, check]);
 
   if (!state || !live || state.status === 'lobby') {
     return (
       <div className="flex flex-wrap items-center gap-3 p-3 lg:flex-col lg:gap-4 lg:p-6 lg:text-center">
+        {!live && !postponed && Object.values(devices).some(needsAttention) && (
+          <DeviceDialog
+            devices={devices}
+            peerName={info.peerName}
+            onRequest={request}
+            onClose={() => setPostponed(true)}
+          />
+        )}
         <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-brand-100 text-brand-700 lg:size-16">
           <Video className="size-6 lg:size-8" aria-hidden />
         </span>
@@ -383,6 +602,7 @@ export function CallPanel({
           {state ? messages[state.status](info.peerName) : `Appel avec ${info.peerName}`}
         </p>
         {state?.notice && <Alert>{state.notice}</Alert>}
+        {state?.status !== 'lobby' && <DeviceStatus devices={devices} onAction={request} />}
         {state?.status === 'lobby' ? (
           <button
             type="button"
@@ -405,121 +625,68 @@ export function CallPanel({
               <span className="max-sm:hidden">Rejoindre la visio</span>
               <span className="sm:hidden">Rejoindre</span>
             </button>
-            <p className="text-sm text-muted max-lg:hidden">
-              Votre navigateur demandera l’accès à la caméra et au micro. L’appel n’est pas
-              enregistré.
-            </p>
+            <p className="text-sm text-muted max-lg:hidden">L’appel n’est pas enregistré.</p>
           </>
         )}
       </div>
     );
   }
 
-  const others = call.room?.participants.filter((p) => p.userId !== call.room!.self) ?? [];
   const connected = state.status === 'connected';
-  const several = others.length > 1;
-  /** Mon image est visible des autres. */
-  const showing = state.sharing || (state.hasCamera && state.camera);
-  const myName = me?.name ?? 'Vous';
+  // Un appareil absent de l'appel garde la raison de son échec, même une fois autorisé.
+  const seen = (kind: keyof Devices, open: boolean) => {
+    if (open) return 'granted';
+    const live = devices[kind];
+    return live === 'granted' || live === 'prompt' ? (state.problems?.[kind] ?? live) : live;
+  };
+  const detached = detach.mode !== 'docked';
   return (
     <div className="max-lg:max-h-[44dvh] max-lg:overflow-y-auto">
       <div className="space-y-2 p-2 lg:space-y-3 lg:p-3">
-        <div
-          ref={video}
-          className={`relative mx-auto grid overflow-hidden rounded-xl bg-brand-950 [&:fullscreen]:rounded-none ${
-            several
-              ? `grid-cols-2 gap-0.5 max-lg:max-h-[28dvh] max-lg:overflow-y-auto`
-              : 'aspect-video max-lg:max-h-[20dvh] [&:fullscreen]:aspect-auto'
-          }`}
-        >
-          {others.map((p) => (
-            <figure key={p.userId} className={`relative min-h-0 ${several ? 'aspect-video' : ''}`}>
-              {/* Toujours monté, même sans image : il porte le son. */}
-              <Screen
-                stream={state.streams[p.userId]}
-                label={`Vidéo de ${p.name}`}
-                className={`size-full object-contain ${p.video && state.streams[p.userId] ? '' : 'invisible'}`}
-              />
-              {(!p.video || !state.streams[p.userId]) && connected && (
-                <Absent
-                  name={p.name}
-                  avatarUrl={p.avatarUrl}
-                  reason={
-                    p.away
-                      ? 'Reconnexion en cours'
-                      : p.video
-                        ? 'Image en cours de connexion'
-                        : 'Caméra désactivée'
-                  }
-                />
-              )}
-              {!p.audio && <MicrophoneOff name={p.name} />}
-              {several && (
-                <figcaption className="absolute bottom-1 left-1 max-w-[90%] truncate rounded bg-black/60 px-1.5 text-xs font-semibold text-white">
-                  {p.name}
-                </figcaption>
-              )}
-              {p.requesting && (
-                <span
-                  role="img"
-                  aria-label={`${p.name} lève la main`}
-                  className="absolute top-1 left-1 flex size-8 animate-pop items-center justify-center rounded-full bg-amber-400 text-amber-950 shadow-lift"
-                >
-                  <Hand className="size-4" aria-hidden />
-                </span>
-              )}
-            </figure>
-          ))}
-          {!connected && (
-            <p className="absolute inset-0 flex items-center justify-center p-4 text-center text-white">
-              {messages[state.status](info.peerName)}
+        {detached ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface px-3 py-2">
+            <p className="text-sm font-semibold">
+              {detach.mode === 'window'
+                ? 'Vidéo dans une autre fenêtre'
+                : 'Vidéo détachée dans la page'}
             </p>
-          )}
-          {/* À plusieurs, mon image a sa case ; à deux, elle reste en incrustation. */}
-          <figure
-            className={
-              several
-                ? 'relative aspect-video min-h-0'
-                : 'absolute right-2 bottom-2 aspect-video w-1/4 overflow-hidden rounded-lg border-2 border-white/70'
-            }
-          >
-            <Screen
-              stream={state.local}
-              muted
-              label="Votre vidéo"
-              // L'écran partagé se lit à l'endroit ; la caméra, comme dans un miroir.
-              className={`size-full bg-brand-900 ${state.sharing ? '' : '-scale-x-100'} ${several ? 'object-contain' : 'object-cover'} ${showing ? '' : 'invisible'}`}
-            />
-            {!showing && (
-              <Absent
-                name={myName}
-                avatarUrl={me?.avatarUrl}
-                reason={state.hasCamera ? 'Votre caméra est désactivée' : 'Caméra indisponible'}
-                small={!several}
-              />
-            )}
-            {several && (
-              <figcaption className="absolute bottom-1 left-1 rounded bg-black/60 px-1.5 text-xs font-semibold text-white">
-                Vous
-              </figcaption>
-            )}
-          </figure>
-          {document.fullscreenEnabled && (
-            <button
-              type="button"
-              aria-label="Vidéo en plein écran"
-              title="Plein écran (Échap pour quitter)"
-              className="absolute top-2 right-2 flex size-8 items-center justify-center rounded-lg bg-black/50 text-white hover:bg-black/70"
-              onClick={() =>
-                void (document.fullscreenElement
-                  ? document.exitFullscreen()
-                  : video.current?.requestFullscreen())
-              }
-            >
-              <Maximize className="size-4" aria-hidden />
+            <button type="button" className="btn btn-secondary btn-sm" onClick={detach.dock}>
+              Rattacher
             </button>
-          )}
-        </div>
+          </div>
+        ) : (
+          <div ref={stage}>
+            <Tiles info={info} call={call}>
+              <div className="absolute top-2 right-2 flex gap-1">
+                <Overlay
+                  label="Détacher la vidéo"
+                  title="Détacher la vidéo : la déplacer et la redimensionner"
+                  icon={PictureInPicture2}
+                  onClick={detach.float}
+                />
+                {detach.openWindow && (
+                  <Overlay
+                    label="Ouvrir dans une autre fenêtre"
+                    icon={AppWindow}
+                    onClick={detach.openWindow}
+                  />
+                )}
+                {document.fullscreenEnabled && (
+                  <Overlay
+                    label="Vidéo en plein écran"
+                    title="Plein écran (Échap pour quitter)"
+                    icon={Maximize}
+                    onClick={() =>
+                      void (document.fullscreenElement
+                        ? document.exitFullscreen()
+                        : stage.current?.querySelector('[data-video]')?.requestFullscreen())
+                    }
+                  />
+                )}
+              </div>
+            </Tiles>
+          </div>
+        )}
         {/* Sur petit écran, l'attente est déjà écrite sur l'image : les boutons gardent la place. */}
         <p
           role="status"
@@ -537,50 +704,17 @@ export function CallPanel({
           </p>
         )}
         {state.notice && <Alert>{state.notice}</Alert>}
-        <div className="flex justify-center gap-3">
-          <Control
-            label={state.microphone ? 'Couper le micro' : 'Activer le micro'}
-            icon={state.microphone ? Mic : MicOff}
-            active={!state.microphone}
-            disabled={!state.hasMicrophone}
-            onClick={() => call.session.current?.toggleMicrophone()}
-          />
-          <Control
-            label={state.camera ? 'Couper la caméra' : 'Activer la caméra'}
-            icon={state.camera ? Video : VideoOff}
-            active={!state.camera}
-            disabled={!state.hasCamera}
-            onClick={() => call.session.current?.toggleCamera()}
-          />
-          <Control
-            label={state.sharing ? 'Arrêter le partage d’écran' : 'Partager mon écran'}
-            icon={MonitorUp}
-            active={state.sharing}
-            onClick={() => {
-              if (typeof navigator.mediaDevices?.getDisplayMedia === 'function') {
-                void call.session.current?.toggleScreen();
-              } else {
-                notify(
-                  'Ce navigateur ne permet pas de partager l’écran (c’est le cas de la plupart des téléphones et tablettes). Utilisez un ordinateur.',
-                  'info',
-                );
-              }
+        {state.status !== 'joining' && !(state.hasCamera && state.hasMicrophone) && (
+          <DeviceStatus
+            devices={{
+              video: seen('video', state.hasCamera),
+              audio: seen('audio', state.hasMicrophone),
             }}
+            action="Activer"
+            onAction={async () => call.session.current?.connectDevices()}
           />
-          {me?.role === 'LEARNER' && <HandControl call={call} />}
-          <button
-            type="button"
-            aria-label="Raccrocher"
-            title="Raccrocher"
-            className="flex size-10 items-center justify-center rounded-full bg-red-700 text-white hover:bg-red-800 lg:size-12"
-            onClick={() => {
-              call.session.current?.leave();
-              onHangUp?.();
-            }}
-          >
-            <PhoneOff className="size-5" aria-hidden />
-          </button>
-        </div>
+        )}
+        <Controls call={call} onHangUp={onHangUp} />
       </div>
       <Participants call={call} />
     </div>

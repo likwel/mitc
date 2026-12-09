@@ -318,11 +318,41 @@ npm run mail:test -- votre@adresse
 - Le **temps total final** est figé quand toutes les leçons sont terminées ; les révisions
   continuent d'augmenter le temps écoulé, sans le modifier.
 - « Détail du temps » (fiche, lecteur, « Mes formations », et « Mes apprenants » pour le
-  formateur et les administrateurs) donne le temps par leçon et les 100 dernières étapes.
+  formateur et les administrateurs) donne les 100 dernières séances, le temps par leçon et les 100
+  dernières étapes. Une séance passée au moins en partie dans la visio porte la marque « Visio »
+  (suivie à partir de la migration `correction_temps` : les séances plus anciennes ne l'ont pas).
 - Le temps compte tant que le lecteur est ouvert, même en arrière-plan : la plateforme ne mesure
   pas l'attention. La pause l'arrête.
 - Les séances antérieures au suivi par étape comptent dans le temps écoulé, sous « Temps sans détail
   par leçon ». Le temps final des formations déjà terminées a été calculé à la mise à jour.
+
+### Corriger la durée d'une séance (administrateurs)
+
+Dans « Mes apprenants » → « Détail du temps » → « Séances », le crayon d'une séance permet d'en
+changer la durée (heures et minutes, 12 h au maximum), avec un **motif obligatoire**.
+
+- **La facturation suit** : le temps écoulé, le temps par chapitre et le montant dû changent. Pour
+  une formation terminée, le temps final figé est ajusté aussi, sauf si la séance corrigée est une
+  révision faite après la fin.
+- Raccourcir retire le temps **à la fin** de la séance ; allonger l'ajoute à sa dernière étape.
+- Une séance en cours ne se corrige pas, et la nouvelle fin ne peut pas être dans le futur. Rien
+  n'empêche en revanche une séance allongée de chevaucher la suivante.
+- Chaque correction est gardée (ancienne et nouvelle durée, motif, auteur, date) et visible par
+  l'apprenant et le formateur.
+- Les formateurs et les apprenants ne peuvent rien modifier.
+
+### Ajouter une séance (administrateurs)
+
+Au même endroit, « Ajouter une séance » saisit une séance passée d'un apprenant : **date et heure
+de début**, durée (1 min à 12 h), **leçon travaillée** et motif.
+
+- La séance est **facturée** au tarif du module de la leçon. Pour une formation terminée, elle ne
+  l'est que si elle a commencé avant la fin.
+- Elle doit être entièrement passée et ne chevaucher aucune séance de la même inscription (les
+  autres formations de l'apprenant ne sont pas comparées). Une date antérieure à l'inscription est
+  acceptée.
+- Elle porte la marque « Ajoutée », avec son auteur et son motif, visibles par l'apprenant.
+- Elle ne se supprime pas : pour l'annuler, ramener sa durée à zéro.
 
 ## Séances, notifications et visioconférence
 
@@ -354,6 +384,34 @@ npm run mail:test -- votre@adresse
   après 25 s, et les essais durent environ cinq minutes (immédiats au retour du réseau ou de la
   page). Une liaison vidéo interrompue est relancée, puis recréée ; la caméra ou le micro perdus
   sont redemandés. Un écran remplacé par un autre du même compte ne reprend pas sa place.
+- **Autorisation de la caméra et du micro** : dès l'ouverture de la salle, avant de rejoindre,
+  chacun voit son statut (autorisé, à autoriser, bloqué, non détecté, indisponible), sans que la
+  question du navigateur apparaisse. Tant qu'un appareil est à autoriser, bloqué, **non détecté** ou
+  indisponible, une **fenêtre** le dit à l'ouverture (« Plus tard » la ferme jusqu'à la prochaine
+  ouverture). Son bouton « Autoriser », puis « Réessayer » une fois l'appareil branché ou libéré,
+  agit dans cette même fenêtre, qui change de sujet et se ferme quand tout fonctionne. Son bouton
+  « Autoriser » pose la question et essaie les appareils, puis les referme. Le statut suit les changements faits dans le navigateur et les
+  branchements. En appel, il ne s'affiche que si un appareil manque ; autorisé dans le
+  navigateur, celui-ci rejoint l'appel sans raccrocher. Quelques navigateurs ne signalent pas le
+  changement : utiliser « Activer » ou « Vérifier à nouveau ».
+- **L'appel survit aux pages** : une fois la visio rejointe, changer de page (leçon, catalogue,
+  paramètres…) ne raccroche pas. La vidéo suit alors en **petite fenêtre**, comme un appel
+  WhatsApp : son bouton ramène à la salle de cours, sans refaire la liaison. Seuls « Raccrocher »,
+  une déconnexion, ou la fermeture ou le rechargement de l'onglet y mettent fin. Quitter la salle
+  met toujours le chronomètre de l'apprenant en pause ; il reprend au retour dans la salle.
+- **Vidéo détachable** (boutons posés sur l'image, pendant l'appel) :
+  - **Détacher** : la vidéo flotte dans la page, **au premier plan** (au-dessus de la messagerie
+    et des notes ; seules les fenêtres de dialogue la recouvrent). On la glisse par sa barre « Visio » et on l'étire
+    par son coin, à la souris, au doigt ou aux flèches du clavier. Elle reste visible en
+    disposition « Leçon ».
+  - **Autre fenêtre** (ordinateur) : à poser par exemple sur un second écran, déplaçable et
+    redimensionnable. Sur Chrome et Edge, elle **reste au premier plan**, même au-dessus des
+    autres applications (Document Picture-in-Picture) ; ailleurs (Firefox, Safari), c'est une
+    fenêtre ordinaire que le navigateur ne laisse pas au premier plan : elle passe derrière dès
+    qu'on clique ailleurs. Elle est à autoriser si le navigateur la bloque. Elle reste ouverte quand on change de page, se ferme à la fin de
+    l'appel, et **la fermer ne raccroche pas** : la vidéo revient dans la page.
+  - Détachée, la vidéo garde micro, caméra, main et raccrocher ; le **partage d'écran** reste
+    dans la page. Le son ne s'interrompt pas en détachant ou en rattachant.
 
 ### Essayer avec un tunnel
 
@@ -437,12 +495,41 @@ TRUST_PROXY=1                         # la limite des essais de connexion suit c
 
 Choisir l'une des deux méthodes, pas les deux.
 
+### Relais TURN (visio entre deux réseaux)
+
+Le message « La liaison directe ne s'établit pas… Un relais TURN est alors nécessaire » signifie
+que les deux navigateurs ne peuvent pas se joindre directement : c'est courant en 4G et derrière
+les pare-feux d'entreprise. Un tunnel Cloudflare n'y change rien (il ne transporte que le site,
+pas l'image ni le son). Il faut un **relais TURN**.
+
+**Relais géré par Cloudflare** (recommandé) :
+
+1. dash.cloudflare.com → **Realtime** → **TURN Server** → créer une clé.
+2. Copier **tout de suite** les deux valeurs : l'identifiant de la clé et son secret (le secret
+   n'est montré qu'une fois).
+3. Les ajouter à `.env` (jamais dans le dépôt) :
+
+   ```bash
+   CLOUDFLARE_TURN_KEY_ID=<identifiant de la clé>
+   CLOUDFLARE_TURN_KEY_API_TOKEN=<secret de la clé>
+   ```
+
+4. `npm run turn:test`, puis relancer `npm run dev` et rejoindre la visio à nouveau.
+
+Le secret reste sur le serveur : l'API demande des identifiants de 24 h, les réutilise, et ne les
+donne qu'aux participants de l'appel. Si Cloudflare ne répond pas, l'appel continue avec le seul
+STUN. Seule la vidéo qui ne peut pas passer en direct emprunte le relais. Il est payant au volume
+au-delà d'une part gratuite : vérifier le tarif et la part gratuite sur la page de Cloudflare.
+
+**Autre relais** : `TURN_URL`, `TURN_USERNAME` et `TURN_CREDENTIAL` (voir `.env.example`). Un
+relais hébergé chez soi doit avoir une adresse publique et des ports ouverts.
+
 Points à prévoir en production :
 
 | Sujet               | À faire                                                                               |
 | ------------------- | ------------------------------------------------------------------------------------- |
 | HTTPS               | Obligatoire pour la caméra et le micro (hors `localhost`, donc aussi en réseau local) |
-| Réseaux restrictifs | Relais TURN **nécessaire** (4G, entreprise) : `TURN_URL`, voir `.env.example`         |
+| Réseaux restrictifs | Relais TURN **nécessaire** (4G, entreprise) : voir « Relais TURN »                    |
 | STUN                | Par défaut le serveur public de Google, modifiable avec `STUN_URL`                    |
 | Plusieurs instances | Les salons d'appel sont en mémoire : une seule instance d'API                         |
 | Mandataire inverse  | Laisser passer le WebSocket (`Upgrade`) sur `/api/calls/socket`                       |

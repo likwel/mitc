@@ -18,7 +18,7 @@ import {
 import { TimingButton } from '../../components/TimingDetails';
 import { api } from '../../lib/api';
 import { formatClock, formatDate, formatSpent, formatTime, plural } from '../../lib/format';
-import { useTitle } from '../../lib/hooks';
+import { useMe, useTitle } from '../../lib/hooks';
 import { useElapsed } from '../../lib/timesheet';
 
 function Row({
@@ -33,6 +33,7 @@ function Row({
   receivedAt: number;
 }) {
   const seconds = useElapsed(learner.sessionStartedAt ?? undefined, serverNow, receivedAt);
+  const admin = useMe().data?.role === 'ADMIN';
   return (
     <li className="card flex flex-wrap items-center gap-x-5 gap-y-3 p-4">
       <ProfileButton userId={learner.userId} name={learner.learnerName} className="rounded-full">
@@ -86,6 +87,7 @@ function Row({
           path={`/learners/${learner.enrollmentId}/timing`}
           title={`${learner.learnerName} · ${learner.courseTitle}`}
           className="btn btn-ghost"
+          sessionsPath={admin ? `/learners/${learner.enrollmentId}/sessions` : undefined}
         />
         {learner.canCall && (
           <Link to={`/visio/${learner.enrollmentId}`} className="btn btn-secondary">

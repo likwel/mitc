@@ -101,6 +101,13 @@ export function attachCallSockets(server: Server): () => void {
       const user = toUser(record);
       const { courseId, peerId, info } = await findCall(user, claim.enrollmentId);
       if (!rooms.isMember(courseId, peerId)) await ring(user.id, peerId, claim.enrollmentId);
+      // La séance déjà ouverte de l'apprenant est marquée « en visio ».
+      if (info.role === 'LEARNER') {
+        await db.studySession.updateMany({
+          where: { enrollmentId: claim.enrollmentId, endedAt: null },
+          data: { inCall: true },
+        });
+      }
       sockets.handleUpgrade(request, socket, head, (channel) =>
         enter(channel, courseId, {
           userId: user.id,

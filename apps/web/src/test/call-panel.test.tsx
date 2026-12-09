@@ -67,7 +67,7 @@ describe('aperçu quand l’image manque', () => {
       /Njara/,
     );
     expect(screen.getByRole('img', { name: 'Micro de Njara coupé' })).toBeTruthy();
-    // La vidéo reste en place : elle porte le son.
+    // La vidéo reste en place : elle reprendra dès le retour de l’image.
     expect(screen.getByLabelText('Vidéo de Njara').className).toContain('invisible');
   });
 

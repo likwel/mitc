@@ -28,6 +28,7 @@ import {
   type ViewState,
 } from '@formeo/shared';
 import { api, ApiError } from './api';
+import { failure, KINDS, openDevices, type Problems } from './devices';
 
 export type CallStatus =
   /** Connexion à la salle. */
@@ -59,6 +60,8 @@ export interface CallState {
   sharing: boolean;
   hasMicrophone: boolean;
   hasCamera: boolean;
+  /** Pourquoi un appareil manque à l'appel. */
+  problems: Problems;
   notice: string | null;
   room: RoomState | null;
   /** Dernière page partagée. */
@@ -112,18 +115,6 @@ const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 const socketUrl = (ticket: string) =>
   `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/calls/socket?ticket=${encodeURIComponent(ticket)}`;
 
-/** Caméra et micro si possible ; sinon l'un des deux ; sinon simple spectateur. */
-async function openDevices(): Promise<MediaStream> {
-  for (const constraints of [{ audio: true, video: true }, { audio: true }, { video: true }]) {
-    try {
-      return await navigator.mediaDevices.getUserMedia(constraints);
-    } catch {
-      // Appareil absent ou refusé : on essaie la combinaison suivante.
-    }
-  }
-  return new MediaStream();
-}
-
 /** N'envoie qu'une valeur à la fois ; seule la plus récente attend son tour. */
 export function latestOnly<T>(send: (value: T) => Promise<unknown>) {
   let next: { value: T } | null = null;
@@ -168,6 +159,8 @@ export class CallSession {
   /** Les messages reçus sont traités un par un, dans l'ordre. */
   private incoming: Promise<unknown> = Promise.resolve();
   private closed = false;
+  /** Les appareils ont été essayés : on peut compléter ceux qui manquent. */
+  private opened = false;
   /** Cet écran, le même après une coupure : le serveur lui garde sa place. */
   private readonly key = newKey();
   private silence: ReturnType<typeof setTimeout> | undefined;
@@ -181,6 +174,7 @@ export class CallSession {
     sharing: false,
     hasMicrophone: false,
     hasCamera: false,
+    problems: {},
     notice: null,
     room: null,
     view: null,
@@ -215,7 +209,7 @@ export class CallSession {
       return;
     }
     this.update({});
-    const local = await openDevices();
+    const { stream: local, problems } = await openDevices();
     if (this.closed) return local.getTracks().forEach((track) => track.stop());
     const hasMicrophone = local.getAudioTracks().length > 0;
     const hasCamera = local.getVideoTracks().length > 0;
@@ -225,11 +219,9 @@ export class CallSession {
       hasCamera,
       microphone: hasMicrophone,
       camera: hasCamera,
-      notice:
-        hasMicrophone && hasCamera
-          ? null
-          : `${hasCamera ? 'Micro indisponible' : hasMicrophone ? 'Caméra indisponible' : 'Caméra et micro indisponibles'} : vérifiez les autorisations du navigateur.`,
+      problems,
     });
+    this.opened = true;
     local.getTracks().forEach((track) => this.watchDevice(track));
     window.addEventListener('online', this.wake);
     window.addEventListener('pagehide', this.pageLeft);
@@ -282,17 +274,63 @@ export class CallSession {
         continue;
       }
       fresh.enabled = kind === 'audio' ? this.state.microphone : this.state.camera;
-      for (const { connection } of this.peers.values()) {
-        const sender = connection.getSenders().find((s) => s.track === old);
-        await sender?.replaceTrack(fresh);
-      }
-      local.removeTrack(old);
-      local.addTrack(fresh);
-      this.watchDevice(fresh);
+      await this.plug(fresh, old);
     }
     this.recovering = false;
     // Un nouvel objet : les images affichées se mettent à jour.
     this.update({ local: new MediaStream(local.getTracks()) });
+    void this.reportMedia();
+  }
+
+  /** Envoie une nouvelle piste aux autres, à la place de l'ancienne s'il y en avait une. */
+  private async plug(track: MediaStreamTrack, old?: MediaStreamTrack) {
+    const { local } = this.state;
+    for (const peer of this.peers.values()) {
+      if (track.kind === 'video') {
+        // Pendant un partage, l'écran garde la place de la caméra.
+        if (this.screen) continue;
+        if (peer.video) await peer.video.replaceTrack(track);
+        else peer.video = peer.connection.addTrack(track, local);
+        continue;
+      }
+      const sender = old && peer.connection.getSenders().find((s) => s.track === old);
+      if (sender) await sender.replaceTrack(track);
+      else peer.connection.addTrack(track, local);
+    }
+    if (old) local.removeTrack(old);
+    local.addTrack(track);
+    this.watchDevice(track);
+  }
+
+  /** La caméra ou le micro vient d'être autorisé ou branché : le rejoindre sans raccrocher. */
+  async connectDevices() {
+    // Pendant la première ouverture, la réponse à la question du navigateur arrive aussi ici.
+    if (this.closed || !this.opened || this.recovering) return;
+    this.recovering = true;
+    const { local } = this.state;
+    const problems = { ...this.state.problems };
+    for (const kind of KINDS) {
+      if (kind === 'audio' ? this.state.hasMicrophone : this.state.hasCamera) continue;
+      try {
+        const [track] = (await navigator.mediaDevices.getUserMedia({ [kind]: true })).getTracks();
+        if (this.closed) return track?.stop();
+        if (!track) continue;
+        await this.plug(
+          track,
+          local.getTracks().find((old) => old.kind === kind),
+        );
+        delete problems[kind];
+        this.update(
+          kind === 'audio'
+            ? { hasMicrophone: true, microphone: true }
+            : { hasCamera: true, camera: true },
+        );
+      } catch (error) {
+        problems[kind] = await failure(kind, error);
+      }
+    }
+    this.recovering = false;
+    this.update({ local: new MediaStream(local.getTracks()), problems, notice: null });
     void this.reportMedia();
   }
 
@@ -667,7 +705,9 @@ export class CallSession {
     // Sans serveur ou sans destinataire, relancer ne servirait à rien.
     if (this.state.offline || other?.away) return this.watch(userId, peer, CONNECT_MS);
     peer.tries++;
-    const relayed = this.info.iceServers.some((server) => String(server.urls).startsWith('turn'));
+    const relayed = this.info.iceServers.some((server) =>
+      [server.urls].flat().some((url) => url.startsWith('turn')),
+    );
     if (peer.tries > RESTARTS && !relayed) {
       this.update({
         notice:
